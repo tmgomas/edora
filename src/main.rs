@@ -15,8 +15,6 @@ use eframe::egui;
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
-    // Optional bundled Sinhala font: place assets/fonts/NotoSansSinhala-Regular.ttf to embed.
-    // On Windows 10/11 we can also fall back to system Nirmala UI if present at runtime.
     let system_font_candidates = [
         r"C:\Windows\Fonts\iskpota.ttf",
         r"C:\Windows\Fonts\Nirmala.ttf",
@@ -44,14 +42,32 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+fn load_window_icon() -> Option<egui::IconData> {
+    let bytes = include_bytes!("../assets/icon.png");
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    })
+}
+
 fn main() -> eframe::Result<()> {
     updater::cleanup_old_exe();
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Edora")
+        .with_decorations(false)
+        .with_inner_size([1380.0, 840.0])
+        .with_min_inner_size([1060.0, 660.0]);
+
+    if let Some(icon) = load_window_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Edora")
-            .with_inner_size([1380.0, 840.0])
-            .with_min_inner_size([1060.0, 660.0]),
+        viewport,
         ..Default::default()
     };
 

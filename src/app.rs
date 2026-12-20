@@ -12,12 +12,16 @@ use crate::ui::theme;
 use crate::updater::{
     check_latest_release, download_and_install_update, ReleaseInfo, UpdateEvent, CURRENT_VERSION,
 };
-use eframe::egui::{self, Margin, RichText, Rounding, Stroke};
+use eframe::egui::{self, Color32, Margin, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
+
+const URL_WEB: &str = "https://tmgomis.online";
+const URL_GITHUB: &str = "https://github.com/tmgomas";
+const URL_FACEBOOK: &str = "https://www.facebook.com/tmgomis/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -57,10 +61,21 @@ pub struct TemplateManagerApp {
     pub update_state: UpdateUiState,
     pub f4_triggered: Arc<AtomicBool>,
     pub status_message: String,
+    pub logo_texture: Option<egui::TextureHandle>,
+    pub global_search: String,
+    pub is_maximized: bool,
+}
+
+fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let bytes = include_bytes!("../assets/edora_logo.png");
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    Some(ctx.load_texture("edora_logo", color_img, egui::TextureOptions::LINEAR))
 }
 
 impl TemplateManagerApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
@@ -77,6 +92,7 @@ impl TemplateManagerApp {
         let tm_state = TemplateManagerState::new(&local_config);
         let f4_triggered = Arc::new(AtomicBool::new(false));
         spawn_f4_hotkey_listener(f4_triggered.clone());
+        let logo_texture = load_logo_texture(&cc.egui_ctx);
 
         let mut app = Self {
             active_tab: ActiveTab::TemplateManager,
@@ -95,7 +111,10 @@ impl TemplateManagerApp {
             export_modal: ExportModalState::default(),
             update_state: UpdateUiState::default(),
             f4_triggered,
-            status_message: "Ready".to_string(),
+            status_message: "READY".to_string(),
+            logo_texture,
+            global_search: String::new(),
+            is_maximized: false,
         };
 
         match Database::open(&db_path) {
@@ -116,12 +135,12 @@ impl TemplateManagerApp {
                         app.layouts.append(&mut ls);
                     }
                 }
-                app.status_message = format!("SQLite DB Connected • {}", db_path.display());
+                app.status_message = "SQLITE DB CONNECTED".to_string();
                 app.db = Some(database);
             }
             Err(e) => {
                 app.db_error = Some(e.to_string());
-                app.status_message = format!("DB Error: {}", e);
+                app.status_message = format!("DB ERROR: {}", e);
             }
         }
 
@@ -178,7 +197,7 @@ impl TemplateManagerApp {
                     UpdateEvent::CheckResult(Ok(Some(rel))) => {
                         self.update_state.checking = false;
                         self.update_state.message = format!("New version v{} available!", rel.version);
-                        self.status_message = format!("Update available: v{}", rel.version);
+                        self.status_message = format!("UPDATE AVAILABLE: V{}", rel.version);
                         self.update_state.available_release = Some(rel);
                         clear_rx = true;
                     }
@@ -232,7 +251,7 @@ impl TemplateManagerApp {
         }
         self.active_tab = ActiveTab::TemplateManager;
         self.status_message = format!(
-            "Loaded setup {} ({}) into editor.",
+            "LOADED {} ({})",
             setup.paper_code.to_uppercase(),
             setup.date
         );
@@ -243,6 +262,185 @@ impl TemplateManagerApp {
             self.setups = db::setups_repo::list_all_setups(&d.conn).unwrap_or_default();
         }
     }
+}
+
+/// Draws a flat ArtCraft-style top navigation tab with a bottom active accent line.
+fn artcraft_tab(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
+    let desired = Vec2::new(if label.len() > 14 { 132.0 } else { 104.0 }, 34.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let hovered = resp.hovered();
+
+    let bg = if selected {
+        Color32::from_rgb(0x16, 0x18, 0x24)
+    } else if hovered {
+        Color32::from_rgb(0x13, 0x15, 0x20)
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, Rounding::same(3.0), bg);
+    ui.painter().rect_stroke(
+        rect,
+        Rounding::same(3.0),
+        Stroke::new(1.0, Color32::from_rgb(0x1E, 0x22, 0x30)),
+    );
+
+    if selected {
+        let bar = Rect::from_min_max(
+            Pos2::new(rect.left(), rect.bottom() - 2.0),
+            Pos2::new(rect.right(), rect.bottom()),
+        );
+        ui.painter()
+            .rect_filled(bar, Rounding::ZERO, Color32::from_rgb(0x63, 0x66, 0xF1));
+    }
+
+    let txt_col = if selected {
+        theme::TEXT_PRIMARY
+    } else if hovered {
+        theme::TEXT_SECONDARY
+    } else {
+        theme::TEXT_MUTED
+    };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(12.5),
+        txt_col,
+    );
+    resp
+}
+
+/// Draws a crisp square bordered icon button in the ArtCraft title bar.
+fn icon_box_button(
+    ui: &mut egui::Ui,
+    active: bool,
+    dot_color: Option<Color32>,
+    draw_icon: impl FnOnce(&egui::Painter, Rect, Color32),
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(32.0, 32.0), Sense::click());
+    let hovered = resp.hovered();
+    let bg = if active {
+        Color32::from_rgb(0x1C, 0x20, 0x32)
+    } else if hovered {
+        Color32::from_rgb(0x18, 0x1B, 0x28)
+    } else {
+        Color32::from_rgb(0x12, 0x14, 0x1D)
+    };
+    let border = if active {
+        Color32::from_rgb(0x63, 0x66, 0xF1)
+    } else if hovered {
+        theme::BORDER_FOCUS
+    } else {
+        Color32::from_rgb(0x23, 0x27, 0x36)
+    };
+    ui.painter().rect_filled(rect, Rounding::same(4.0), bg);
+    ui.painter()
+        .rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0, border));
+
+    let col = if active || hovered {
+        theme::TEXT_PRIMARY
+    } else {
+        theme::TEXT_SECONDARY
+    };
+    draw_icon(ui.painter(), rect, col);
+
+    if let Some(dc) = dot_color {
+        ui.painter()
+            .circle_filled(Pos2::new(rect.right() - 6.0, rect.top() + 6.0), 3.5, dc);
+    }
+    resp
+}
+
+fn draw_bell_icon(p: &egui::Painter, r: Rect, col: Color32) {
+    let c = r.center();
+    let stroke = Stroke::new(1.4, col);
+    // Dome
+    p.circle_stroke(Pos2::new(c.x, c.y - 2.0), 4.5, stroke);
+    // Base bar
+    p.line_segment(
+        [Pos2::new(c.x - 6.0, c.y + 3.0), Pos2::new(c.x + 6.0, c.y + 3.0)],
+        stroke,
+    );
+    // Clapper
+    p.circle_filled(Pos2::new(c.x, c.y + 5.5), 1.4, col);
+}
+
+fn draw_gear_icon(p: &egui::Painter, r: Rect, col: Color32) {
+    let c = r.center();
+    let stroke = Stroke::new(1.4, col);
+    p.circle_stroke(c, 5.2, stroke);
+    p.circle_stroke(c, 2.0, stroke);
+    for i in 0..6 {
+        let ang = (i as f32) * std::f32::consts::TAU / 6.0;
+        let a = Pos2::new(c.x + ang.cos() * 5.5, c.y + ang.sin() * 5.5);
+        let b = Pos2::new(c.x + ang.cos() * 7.6, c.y + ang.sin() * 7.6);
+        p.line_segment([a, b], Stroke::new(1.6, col));
+    }
+}
+
+fn draw_window_control(
+    ui: &mut egui::Ui,
+    kind: char,
+    is_close: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 32.0), Sense::click());
+    let hovered = resp.hovered();
+    if hovered {
+        let bg = if is_close {
+            Color32::from_rgb(0xDC, 0x26, 0x26)
+        } else {
+            Color32::from_rgb(0x1E, 0x22, 0x30)
+        };
+        ui.painter().rect_filled(rect, Rounding::same(4.0), bg);
+    }
+    let col = if hovered {
+        Color32::WHITE
+    } else {
+        theme::TEXT_SECONDARY
+    };
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, col);
+    match kind {
+        '-' => {
+            ui.painter().line_segment(
+                [Pos2::new(c.x - 5.0, c.y), Pos2::new(c.x + 5.0, c.y)],
+                stroke,
+            );
+        }
+        '#' => {
+            ui.painter().rect_stroke(
+                Rect::from_center_size(c, Vec2::splat(9.5)),
+                Rounding::same(1.0),
+                stroke,
+            );
+        }
+        _ => {
+            ui.painter().line_segment(
+                [Pos2::new(c.x - 4.5, c.y - 4.5), Pos2::new(c.x + 4.5, c.y + 4.5)],
+                stroke,
+            );
+            ui.painter().line_segment(
+                [Pos2::new(c.x + 4.5, c.y - 4.5), Pos2::new(c.x - 4.5, c.y + 4.5)],
+                stroke,
+            );
+        }
+    }
+    resp
+}
+
+fn footer_social_icon(
+    ui: &mut egui::Ui,
+    tooltip: &str,
+    draw: impl FnOnce(&egui::Painter, Pos2, Color32),
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
+    let col = if resp.hovered() {
+        theme::TEXT_PRIMARY
+    } else {
+        theme::TEXT_MUTED
+    };
+    draw(ui.painter(), rect.center(), col);
+    resp.on_hover_text(tooltip)
 }
 
 impl eframe::App for TemplateManagerApp {
@@ -259,141 +457,195 @@ impl eframe::App for TemplateManagerApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(350));
         }
 
-        // Modern Top Navigation Bar with Centered Segmented Pill Tabs
-        egui::TopBottomPanel::top("top_nav")
+        // Ctrl+K focuses global search
+        let focus_search = ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::K));
+
+        // ============================================================
+        // ARTCRAFT-STYLE CUSTOM FRAMELESS TOP TITLE BAR
+        // ============================================================
+        egui::TopBottomPanel::top("artcraft_titlebar")
+            .exact_height(50.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                    .inner_margin(Margin::symmetric(18.0, 10.0)),
+                    .fill(Color32::from_rgb(0x0D, 0x0F, 0x14))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(0x1B, 0x1F, 0x2C)))
+                    .inner_margin(Margin::symmetric(14.0, 8.0)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    // Left: Brand Mark
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.painter().rect_filled(
-                        icon_rect,
-                        Rounding::same(7.0),
-                        egui::Color32::from_rgba_unmultiplied(
-                            theme::ACCENT_CYAN.r(),
-                            theme::ACCENT_CYAN.g(),
-                            theme::ACCENT_CYAN.b(),
-                            36,
-                        ),
-                    );
-                    ui.painter().rect_stroke(
-                        icon_rect,
-                        Rounding::same(7.0),
-                        Stroke::new(1.2, theme::ACCENT_CYAN),
-                    );
-                    ui.painter().text(
-                        icon_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "E",
-                        egui::FontId::proportional(15.0),
-                        theme::ACCENT_CYAN,
-                    );
+                // Make background draggable to move frameless window
+                let title_rect = ui.max_rect();
+                let drag_resp = ui.interact(
+                    title_rect,
+                    ui.id().with("titlebar_drag"),
+                    Sense::click_and_drag(),
+                );
+                if drag_resp.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag_resp.double_clicked() {
+                    self.is_maximized = !self.is_maximized;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(self.is_maximized));
+                }
 
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            ui.label(
-                                RichText::new("EDORA")
-                                    .size(16.0)
-                                    .strong()
-                                    .color(theme::TEXT_PRIMARY),
-                            );
-                            ui.label(
-                                RichText::new("SUITE")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(theme::ACCENT_CYAN),
-                            );
-                        });
+                ui.horizontal_centered(|ui| {
+                    // 1. Left: Edora Logo (from edora.webp -> assets/edora_logo.png)
+                    if let Some(tex) = &self.logo_texture {
+                        let logo_size = Vec2::new(112.0, 24.0);
+                        ui.add(egui::Image::new(tex).fit_to_exact_size(logo_size));
+                    } else {
                         ui.label(
-                            RichText::new(format!("v{} • Native Desktop", CURRENT_VERSION))
-                                .size(10.0)
-                                .color(theme::TEXT_MUTED),
+                            RichText::new("EDORA")
+                                .size(17.0)
+                                .strong()
+                                .color(theme::TEXT_PRIMARY),
                         );
-                    });
+                    }
+
+                    ui.add_space(18.0);
+
+                    // 2. ArtCraft Flat Underlined Tabs
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if artcraft_tab(
+                        ui,
+                        "Template Manager",
+                        self.active_tab == ActiveTab::TemplateManager,
+                    )
+                    .clicked()
+                    {
+                        self.active_tab = ActiveTab::TemplateManager;
+                    }
+                    if artcraft_tab(
+                        ui,
+                        "Liberty Importer",
+                        self.active_tab == ActiveTab::LibertyImporter,
+                    )
+                    .clicked()
+                    {
+                        self.active_tab = ActiveTab::LibertyImporter;
+                    }
+                    if artcraft_tab(
+                        ui,
+                        "Archive",
+                        self.active_tab == ActiveTab::AllSetupsArchive,
+                    )
+                    .clicked()
+                    {
+                        self.active_tab = ActiveTab::AllSetupsArchive;
+                    }
 
                     ui.add_space(24.0);
 
-                    // Segmented Pill Switcher
+                    // 3. Center Search Bar (with Ctrl+K hint)
+                    let search_w = (ui.available_width() - 250.0).clamp(180.0, 340.0);
                     egui::Frame::none()
-                        .fill(theme::BG_INPUT)
-                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                        .rounding(Rounding::same(10.0))
-                        .inner_margin(Margin::same(3.0))
+                        .fill(Color32::from_rgb(0x12, 0x14, 0x1D))
+                        .stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x27, 0x36)))
+                        .rounding(Rounding::same(5.0))
+                        .inner_margin(Margin::symmetric(10.0, 5.0))
                         .show(ui, |ui| {
+                            ui.set_width(search_w);
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                let tabs = [
-                                    (ActiveTab::TemplateManager, "Template Manager"),
-                                    (ActiveTab::LibertyImporter, "Liberty Importer"),
-                                    (ActiveTab::AllSetupsArchive, "All Setups Archive"),
-                                    (ActiveTab::Settings, "Settings & Layouts"),
-                                ];
-                                for (tab, label) in tabs {
-                                    let selected = self.active_tab == tab;
-                                    let text = if selected {
-                                        RichText::new(label)
-                                            .color(theme::BG_BASE)
-                                            .size(12.5)
-                                            .strong()
-                                    } else {
-                                        RichText::new(label)
-                                            .color(theme::TEXT_SECONDARY)
-                                            .size(12.5)
-                                    };
-                                    let btn = egui::Button::new(text)
-                                        .fill(if selected {
-                                            theme::ACCENT_CYAN
-                                        } else {
-                                            egui::Color32::TRANSPARENT
-                                        })
-                                        .stroke(Stroke::NONE)
-                                        .rounding(Rounding::same(7.0));
-                                    if ui.add(btn).clicked() {
-                                        self.active_tab = tab;
-                                    }
+                                ui.label(
+                                    RichText::new("🔍")
+                                        .color(theme::TEXT_MUTED)
+                                        .size(12.0),
+                                );
+                                let edit = ui.add(
+                                    egui::TextEdit::singleline(&mut self.global_search)
+                                        .frame(false)
+                                        .desired_width(search_w - 64.0)
+                                        .hint_text("Search setups, papers..."),
+                                );
+                                if focus_search {
+                                    edit.request_focus();
                                 }
+                                if edit.changed() {
+                                    self.archive_state.search = self.global_search.clone();
+                                }
+                                if edit.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                    && !self.global_search.trim().is_empty()
+                                {
+                                    self.archive_state.search = self.global_search.clone();
+                                    self.active_tab = ActiveTab::AllSetupsArchive;
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new("Ctrl+K")
+                                                .color(theme::TEXT_MUTED)
+                                                .size(11.0),
+                                        );
+                                    },
+                                );
                             });
                         });
 
-                    // Right: DB Status Pill + Update Pill
+                    // 4. Right: Bell (Updates) + Gear (Settings) + Divider + Window Controls
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.db_error.is_some() {
-                            theme::status_dot_pill(ui, "DB Error", theme::ACCENT_PINK);
-                        } else {
-                            theme::status_dot_pill(ui, "DB Connected", theme::ACCENT_GREEN);
+                        ui.spacing_mut().item_spacing.x = 4.0;
+
+                        if draw_window_control(ui, 'x', true).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        if draw_window_control(ui, '#', false).clicked() {
+                            self.is_maximized = !self.is_maximized;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(
+                                self.is_maximized,
+                            ));
+                        }
+                        if draw_window_control(ui, '-', false).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
 
-                        if let Some(rel) = &self.update_state.available_release {
-                            let btn = egui::Button::new(
-                                RichText::new(format!("Update v{}", rel.version))
-                                    .color(theme::BG_BASE)
-                                    .size(11.5)
-                                    .strong(),
-                            )
-                            .fill(theme::ACCENT_GOLD)
-                            .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(99.0));
-                            if ui.add(btn).clicked() {
-                                self.update_state.modal_open = true;
-                            }
+                        // Subtle vertical divider
+                        let (div_rect, _) =
+                            ui.allocate_exact_size(Vec2::new(12.0, 20.0), Sense::hover());
+                        ui.painter().line_segment(
+                            [
+                                Pos2::new(div_rect.center().x, div_rect.top()),
+                                Pos2::new(div_rect.center().x, div_rect.bottom()),
+                            ],
+                            Stroke::new(1.0, Color32::from_rgb(0x23, 0x27, 0x36)),
+                        );
+
+                        // Settings Gear button
+                        if icon_box_button(
+                            ui,
+                            self.active_tab == ActiveTab::Settings,
+                            None,
+                            draw_gear_icon,
+                        )
+                        .on_hover_text("Settings & Layouts")
+                        .clicked()
+                        {
+                            self.active_tab = ActiveTab::Settings;
+                        }
+
+                        // Updates Bell button
+                        let update_dot = if self.update_state.available_release.is_some() {
+                            Some(theme::ACCENT_GOLD)
                         } else {
-                            let btn = egui::Button::new(
-                                RichText::new("Check Update")
-                                    .color(theme::TEXT_SECONDARY)
-                                    .size(11.5),
-                            )
-                            .fill(theme::BG_ELEVATED)
-                            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                            .rounding(Rounding::same(99.0));
-                            if ui.add(btn).clicked() {
+                            None
+                        };
+                        let bell_tip = if let Some(rel) = &self.update_state.available_release {
+                            format!("Update v{} available — Click to install", rel.version)
+                        } else {
+                            "Check for Updates (GitHub Releases)".to_string()
+                        };
+                        if icon_box_button(
+                            ui,
+                            self.update_state.modal_open,
+                            update_dot,
+                            draw_bell_icon,
+                        )
+                        .on_hover_text(bell_tip)
+                        .clicked()
+                        {
+                            if self.update_state.available_release.is_some() {
+                                self.update_state.modal_open = true;
+                            } else {
                                 self.start_update_check(true);
                             }
                         }
@@ -401,38 +653,100 @@ impl eframe::App for TemplateManagerApp {
                 });
             });
 
-        // Slim Bottom Status Bar
-        egui::TopBottomPanel::bottom("status_bar")
+        // ============================================================
+        // ARTCRAFT-STYLE SLIM FOOTER WITH SOCIAL LINKS
+        // ============================================================
+        egui::TopBottomPanel::bottom("artcraft_footer")
+            .exact_height(30.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::BG_PANEL)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                    .inner_margin(Margin::symmetric(18.0, 6.0)),
+                    .fill(Color32::from_rgb(0x0B, 0x0D, 0x12))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(0x1B, 0x1F, 0x2C)))
+                    .inner_margin(Margin::symmetric(16.0, 4.0)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let color = if self.db_error.is_some() {
+                ui.horizontal_centered(|ui| {
+                    let status_col = if self.db_error.is_some() {
                         theme::ACCENT_PINK
                     } else {
                         theme::TEXT_MUTED
                     };
-                    ui.label(RichText::new(&self.status_message).color(color).small());
+                    let footer_left = format!(
+                        "{}  •  EDORA V{}  •  {} PAPERS  •  {} SETUPS  •  F4: LIBERTY",
+                        self.status_message.to_uppercase(),
+                        CURRENT_VERSION,
+                        self.papers.len(),
+                        self.setups.len()
+                    );
+                    ui.label(
+                        RichText::new(footer_left)
+                            .color(status_col)
+                            .size(10.5)
+                            .monospace(),
+                    );
+
+                    // Right: Clickable Social Icons (Web, GitHub, Facebook)
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "Papers: {}   •   Layouts: {}   •   Setups: {}   •   F4: Liberty   •   Edora v{}",
-                                self.papers.len(),
-                                self.layouts.len(),
-                                self.setups.len(),
-                                CURRENT_VERSION
-                            ))
-                            .color(theme::TEXT_MUTED)
-                            .small(),
-                        );
+                        ui.spacing_mut().item_spacing.x = 6.0;
+
+                        // Facebook icon
+                        if footer_social_icon(ui, "Facebook — facebook.com/tmgomis", |p, c, col| {
+                            p.circle_stroke(c, 7.5, Stroke::new(1.2, col));
+                            p.text(
+                                Pos2::new(c.x + 0.5, c.y + 0.5),
+                                egui::Align2::CENTER_CENTER,
+                                "f",
+                                egui::FontId::proportional(11.5),
+                                col,
+                            );
+                        })
+                        .clicked()
+                        {
+                            ctx.open_url(egui::OpenUrl::new_tab(URL_FACEBOOK));
+                        }
+
+                        // GitHub icon
+                        if footer_social_icon(ui, "GitHub — github.com/tmgomas", |p, c, col| {
+                            p.circle_stroke(c, 7.5, Stroke::new(1.2, col));
+                            // Minimalist cat-ears silhouette / GH mark
+                            p.circle_filled(Pos2::new(c.x, c.y + 1.0), 3.4, col);
+                            p.circle_filled(Pos2::new(c.x - 2.4, c.y - 2.6), 1.4, col);
+                            p.circle_filled(Pos2::new(c.x + 2.4, c.y - 2.6), 1.4, col);
+                        })
+                        .clicked()
+                        {
+                            ctx.open_url(egui::OpenUrl::new_tab(URL_GITHUB));
+                        }
+
+                        // Web Globe icon (tmgomis.online)
+                        if footer_social_icon(ui, "Website — tmgomis.online", |p, c, col| {
+                            let st = Stroke::new(1.2, col);
+                            p.circle_stroke(c, 7.5, st);
+                            p.line_segment(
+                                [Pos2::new(c.x - 7.0, c.y), Pos2::new(c.x + 7.0, c.y)],
+                                st,
+                            );
+                            p.line_segment(
+                                [Pos2::new(c.x, c.y - 7.0), Pos2::new(c.x, c.y + 7.0)],
+                                st,
+                            );
+                            p.rect_stroke(
+                                Rect::from_center_size(c, Vec2::new(6.5, 13.5)),
+                                Rounding::same(3.5),
+                                st,
+                            );
+                        })
+                        .clicked()
+                        {
+                            ctx.open_url(egui::OpenUrl::new_tab(URL_WEB));
+                        }
                     });
                 });
             });
 
+        // ============================================================
+        // MAIN WORKSPACE
+        // ============================================================
         match self.active_tab {
             ActiveTab::TemplateManager => {
                 egui::CentralPanel::default()
@@ -454,7 +768,7 @@ impl eframe::App for TemplateManagerApp {
                                     match db::setups_repo::upsert_setup(&d.conn, &setup) {
                                         Ok(_) => {
                                             self.status_message = format!(
-                                                "Saved setup {} ({}, {} pages).",
+                                                "SAVED {} ({}, {} PAGES)",
                                                 setup.paper_code.to_uppercase(),
                                                 setup.date,
                                                 setup.total_pages
@@ -462,7 +776,7 @@ impl eframe::App for TemplateManagerApp {
                                             self.refresh_setups();
                                         }
                                         Err(e) => {
-                                            self.status_message = format!("Save error: {}", e);
+                                            self.status_message = format!("SAVE ERROR: {}", e);
                                         }
                                     }
                                 }
@@ -471,7 +785,7 @@ impl eframe::App for TemplateManagerApp {
                                 if let Some(d) = self.db.as_ref() {
                                     let _ = db::setups_repo::delete_setup(&d.conn, &id);
                                     self.refresh_setups();
-                                    self.status_message = "Deleted setup.".to_string();
+                                    self.status_message = "DELETED SETUP".to_string();
                                 }
                             }
                             TemplateManagerAction::LoadSetup(setup) => {
@@ -492,7 +806,7 @@ impl eframe::App for TemplateManagerApp {
                                     self.export_modal.open_for(paper, setup);
                                 } else {
                                     self.status_message = format!(
-                                        "No matching paper config found for '{}'.",
+                                        "NO PAPER CONFIG FOR '{}'",
                                         setup.paper_code
                                     );
                                 }
@@ -537,7 +851,7 @@ impl eframe::App for TemplateManagerApp {
                                 if let Some(d) = self.db.as_ref() {
                                     let _ = db::setups_repo::delete_setup(&d.conn, &id);
                                     self.refresh_setups();
-                                    self.status_message = "Deleted setup from archive.".to_string();
+                                    self.status_message = "DELETED SETUP FROM ARCHIVE".to_string();
                                 }
                             }
                         }
@@ -590,7 +904,7 @@ impl eframe::App for TemplateManagerApp {
                 }
                 self.liberty_state.start_import(paper, sen, chain.pages);
                 self.active_tab = ActiveTab::LibertyImporter;
-                self.status_message = "Auto-chained into Liberty Get Page Importer!".to_string();
+                self.status_message = "AUTO-CHAINED TO LIBERTY IMPORTER".to_string();
             }
         }
 

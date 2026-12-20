@@ -168,17 +168,15 @@ pub fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
 
 pub fn group_color(group: &str) -> Color32 {
     let g = group.to_lowercase();
-    if g.contains("roman") {
-        ACCENT_PURPLE
-    } else if g.contains("junior") {
+    if g.contains("page one") || g.contains("cover") || g.contains("junior") {
         ACCENT_GOLD
-    } else if g.contains("business") || g.contains("3-") {
+    } else if g.contains("roman") || g.contains("editorial") {
+        ACCENT_PURPLE
+    } else if g.contains("business") || g.contains("sport") || g.contains("3-") {
         ACCENT_GREEN
-    } else if g.contains("insight") || g.contains("2-") || g.contains("feature") {
+    } else if g.contains("insight") || g.contains("feature") || g.contains("2-") {
         ACCENT_PINK
-    } else if g.contains("education") || g.contains("4-") || g.contains("supp") {
-        ACCENT_CYAN
-    } else if g.contains("emp") || g.contains("tender") || g.contains("5-") || g.contains("6-") {
+    } else if g.contains("advertisement") || g.contains("emp") || g.contains("tender") || g.contains("5-") || g.contains("6-") {
         ACCENT_GOLD
     } else {
         ACCENT_CYAN

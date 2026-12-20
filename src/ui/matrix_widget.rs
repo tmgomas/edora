@@ -1,5 +1,5 @@
 use crate::core::numbering::{apply_bulk_group, BulkNumberingMode};
-use crate::core::variants::{get_default_variant_for_page, is_odd_page};
+use crate::core::variants::get_default_variant_for_page;
 use crate::models::{PageConfig, PaperConfig};
 use crate::ui::theme;
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke};
@@ -57,18 +57,7 @@ impl Default for BulkAssignState {
     }
 }
 
-fn page_type_label(page: &str) -> (&'static str, Color32) {
-    let trimmed = page.trim();
-    if trimmed == "1" || trimmed == "01" {
-        ("Page 1", theme::ACCENT_CYAN)
-    } else if is_odd_page(trimmed) {
-        ("Odd", theme::TEXT_SECONDARY)
-    } else {
-        ("Even", theme::TEXT_MUTED)
-    }
-}
-
-/// Shared razor-sharp modern Page Configuration Matrix widget.
+/// Shared razor-sharp modern Page Configuration Matrix widget grouped by Section.
 pub fn show_page_matrix(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -171,27 +160,37 @@ pub fn show_page_matrix(
         return changed;
     }
 
-    // Group consecutive rows by `group`
-    let mut blocks: Vec<(String, Vec<usize>)> = Vec::new();
+    // Group consecutive rows by (group, section) so every newspaper section gets its own clean block
+    let mut blocks: Vec<(String, String, Vec<usize>)> = Vec::new();
     for (idx, p) in pages.iter().enumerate() {
         let g = if p.group.trim().is_empty() {
             "Main".to_string()
         } else {
             p.group.clone()
         };
+        let sec = if p.section.trim().is_empty() {
+            "General".to_string()
+        } else {
+            p.section.clone()
+        };
         if let Some(last) = blocks.last_mut() {
-            if last.0 == g {
-                last.1.push(idx);
+            if last.0 == g && last.1 == sec {
+                last.2.push(idx);
                 continue;
             }
         }
-        blocks.push((g, vec![idx]));
+        blocks.push((g, sec, vec![idx]));
     }
 
     // Compact Section Summary Bar
     ui.horizontal_wrapped(|ui| {
-        for (g, idxs) in &blocks {
-            theme::pill_badge(ui, &format!("{}: {}p", g, idxs.len()), theme::group_color(g));
+        for (g, sec, idxs) in &blocks {
+            let lbl = if g.eq_ignore_ascii_case("main") {
+                format!("{}: {}p", sec, idxs.len())
+            } else {
+                format!("{} / {}: {}p", g, sec, idxs.len())
+            };
+            theme::pill_badge(ui, &lbl, theme::group_color(sec));
         }
     });
     ui.add_space(8.0);
@@ -199,15 +198,15 @@ pub fn show_page_matrix(
     let mut delete_idx: Option<usize> = None;
 
     let matrix_avail_w = ui.available_width();
-    let combo_w = ((matrix_avail_w - 230.0) / 3.0).clamp(88.0, 160.0);
+    let combo_w = ((matrix_avail_w - 175.0) / 3.0).clamp(95.0, 185.0);
 
     egui::ScrollArea::both()
         .id_source(format!("{}_matrix_scroll", id_salt))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_min_width((matrix_avail_w - 14.0).max(460.0));
-            for (block_i, (group_name, indices)) in blocks.iter().enumerate() {
-                let gcolor = theme::group_color(group_name);
+            ui.set_min_width((matrix_avail_w - 14.0).max(440.0));
+            for (block_i, (group_name, sec_name, indices)) in blocks.iter().enumerate() {
+                let gcolor = theme::group_color(sec_name);
                 let header_bg =
                     Color32::from_rgba_unmultiplied(gcolor.r(), gcolor.g(), gcolor.b(), 26);
 
@@ -216,7 +215,7 @@ pub fn show_page_matrix(
                     .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
                     .rounding(Rounding::same(theme::RADIUS_MD))
                     .show(ui, |ui| {
-                        ui.set_width((matrix_avail_w - 16.0).max(450.0));
+                        ui.set_width((matrix_avail_w - 16.0).max(430.0));
                         // Sharp 2px top accent bar
                         let (bar_rect, _) = ui.allocate_exact_size(
                             egui::vec2(ui.available_width(), 2.0),
@@ -238,11 +237,14 @@ pub fn show_page_matrix(
                                             .strong(),
                                     );
                                     ui.label(
-                                        RichText::new(group_name)
+                                        RichText::new(sec_name)
                                             .color(theme::TEXT_PRIMARY)
                                             .size(13.0)
                                             .strong(),
                                     );
+                                    if !group_name.eq_ignore_ascii_case("main") {
+                                        theme::pill_badge(ui, group_name, theme::TEXT_SECONDARY);
+                                    }
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
@@ -257,17 +259,16 @@ pub fn show_page_matrix(
                                 });
                             });
 
-                        // Matrix Table
+                        // Matrix Table (5 Clean Columns: PAGE | GROUP | SECTION | VARIANT | ×)
                         egui::Frame::none()
                             .inner_margin(Margin::symmetric(10.0, 8.0))
                             .show(ui, |ui| {
                                 egui::Grid::new(format!("{}_grid_{}", id_salt, block_i))
-                                    .num_columns(6)
-                                    .spacing([8.0, 6.0])
+                                    .num_columns(5)
+                                    .spacing([10.0, 6.0])
                                     .striped(true)
                                     .show(ui, |ui| {
                                         ui.label(RichText::new("PAGE").color(theme::TEXT_MUTED).size(10.0).strong());
-                                        ui.label(RichText::new("TYPE").color(theme::TEXT_MUTED).size(10.0).strong());
                                         ui.label(RichText::new("GROUP").color(theme::TEXT_MUTED).size(10.0).strong());
                                         ui.label(RichText::new("SECTION").color(theme::TEXT_MUTED).size(10.0).strong());
                                         ui.label(RichText::new("VARIANT").color(theme::TEXT_MUTED).size(10.0).strong());
@@ -278,7 +279,7 @@ pub fn show_page_matrix(
                                             let row = &mut pages[idx];
 
                                             ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 3.0;
+                                                ui.spacing_mut().item_spacing.x = 4.0;
                                                 ui.label(
                                                     RichText::new("PG")
                                                         .color(theme::TEXT_MUTED)
@@ -287,7 +288,7 @@ pub fn show_page_matrix(
                                                 );
                                                 let pg_resp = ui.add(
                                                     egui::TextEdit::singleline(&mut row.page)
-                                                        .desired_width(34.0),
+                                                        .desired_width(36.0),
                                                 );
                                                 if pg_resp.changed() {
                                                     if let Some(vars) =
@@ -307,9 +308,6 @@ pub fn show_page_matrix(
                                                     changed = true;
                                                 }
                                             });
-
-                                            let (tlbl, tcol) = page_type_label(&row.page);
-                                            theme::pill_badge(ui, tlbl, tcol);
 
                                             egui::ComboBox::from_id_source(format!(
                                                 "{}_grp_{}",

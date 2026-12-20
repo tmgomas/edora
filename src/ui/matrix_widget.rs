@@ -68,7 +68,7 @@ fn page_type_label(page: &str) -> (&'static str, Color32) {
     }
 }
 
-/// Shared modern Page Configuration Matrix widget with 3px top-accent colored section cards.
+/// Shared razor-sharp modern Page Configuration Matrix widget.
 pub fn show_page_matrix(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -83,12 +83,12 @@ pub fn show_page_matrix(
     theme::toolbar_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new("Quick Bulk Assign")
-                    .color(theme::TEXT_PRIMARY)
-                    .size(13.0)
+                RichText::new("BULK ASSIGN")
+                    .color(theme::ACCENT_CYAN)
+                    .size(11.0)
                     .strong(),
             );
-            ui.add_space(6.0);
+            ui.separator();
 
             ui.label(RichText::new("Rows").color(theme::TEXT_MUTED).small());
             ui.add(egui::DragValue::new(&mut bulk.from_page).clamp_range(1..=200));
@@ -99,7 +99,7 @@ pub fn show_page_matrix(
             ui.label(RichText::new("Group").color(theme::TEXT_MUTED).small());
             egui::ComboBox::from_id_source(format!("{}_bulk_group", id_salt))
                 .selected_text(&bulk.group)
-                .width(135.0)
+                .width(130.0)
                 .show_ui(ui, |ui| {
                     for g in &group_choices {
                         ui.selectable_value(&mut bulk.group, (*g).to_string(), *g);
@@ -114,7 +114,7 @@ pub fn show_page_matrix(
             ];
             egui::ComboBox::from_id_source(format!("{}_bulk_mode", id_salt))
                 .selected_text(modes[bulk.mode_idx.min(3)])
-                .width(135.0)
+                .width(130.0)
                 .show_ui(ui, |ui| {
                     for (i, m) in modes.iter().enumerate() {
                         ui.selectable_value(&mut bulk.mode_idx, i, *m);
@@ -145,23 +145,25 @@ pub fn show_page_matrix(
         });
     });
 
-    ui.add_space(12.0);
+    ui.add_space(10.0);
 
     if pages.is_empty() {
         theme::card_frame().show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(28.0);
                 ui.label(
-                    RichText::new("No pages configured yet")
+                    RichText::new("No pages in this setup yet")
                         .color(theme::TEXT_SECONDARY)
-                        .size(16.0)
+                        .size(15.5)
                         .strong(),
                 );
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Apply a Standard Layout or click +1 pg / +4 pgs / Bulk Add on the left.")
-                        .color(theme::TEXT_MUTED)
-                        .small(),
+                    RichText::new(
+                        "Pick a Standard Layout or click +1 / +4 / +8 / Bulk Add on the left.",
+                    )
+                    .color(theme::TEXT_MUTED)
+                    .small(),
                 );
                 ui.add_space(28.0);
             });
@@ -186,6 +188,14 @@ pub fn show_page_matrix(
         blocks.push((g, vec![idx]));
     }
 
+    // Compact Section Summary Bar
+    ui.horizontal_wrapped(|ui| {
+        for (g, idxs) in &blocks {
+            theme::pill_badge(ui, &format!("{}: {}p", g, idxs.len()), theme::group_color(g));
+        }
+    });
+    ui.add_space(8.0);
+
     let mut delete_idx: Option<usize> = None;
 
     egui::ScrollArea::vertical()
@@ -195,39 +205,31 @@ pub fn show_page_matrix(
             for (block_i, (group_name, indices)) in blocks.iter().enumerate() {
                 let gcolor = theme::group_color(group_name);
                 let header_bg =
-                    Color32::from_rgba_unmultiplied(gcolor.r(), gcolor.g(), gcolor.b(), 30);
+                    Color32::from_rgba_unmultiplied(gcolor.r(), gcolor.g(), gcolor.b(), 26);
 
                 egui::Frame::none()
                     .fill(theme::BG_CARD)
                     .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                    .rounding(Rounding::same(10.0))
+                    .rounding(Rounding::same(theme::RADIUS_MD))
                     .show(ui, |ui| {
-                        // 3px top glowing accent bar
+                        // Sharp 2px top accent bar
                         let (bar_rect, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 3.0),
+                            egui::vec2(ui.available_width(), 2.0),
                             egui::Sense::hover(),
                         );
-                        ui.painter().rect_filled(
-                            bar_rect,
-                            Rounding {
-                                nw: 10.0,
-                                ne: 10.0,
-                                sw: 0.0,
-                                se: 0.0,
-                            },
-                            gcolor,
-                        );
+                        ui.painter()
+                            .rect_filled(bar_rect, Rounding::ZERO, gcolor);
 
                         // Tinted Section Header
                         egui::Frame::none()
                             .fill(header_bg)
-                            .inner_margin(Margin::symmetric(14.0, 9.0))
+                            .inner_margin(Margin::symmetric(12.0, 7.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("SECTION:")
+                                        RichText::new("SECTION")
                                             .color(gcolor)
-                                            .size(12.5)
+                                            .size(10.5)
                                             .strong(),
                                     );
                                     ui.label(
@@ -236,45 +238,51 @@ pub fn show_page_matrix(
                                             .size(13.0)
                                             .strong(),
                                     );
-                                    ui.label(
-                                        RichText::new(format!("•  {} Pages", indices.len()))
-                                            .color(theme::TEXT_SECONDARY)
-                                            .size(12.0),
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.label(
+                                                RichText::new(format!("{} PAGES", indices.len()))
+                                                    .color(theme::TEXT_SECONDARY)
+                                                    .size(10.5)
+                                                    .strong(),
+                                            );
+                                        },
                                     );
                                 });
                             });
 
-                        // Rows Table
+                        // Matrix Table
                         egui::Frame::none()
-                            .inner_margin(Margin::symmetric(14.0, 10.0))
+                            .inner_margin(Margin::symmetric(12.0, 8.0))
                             .show(ui, |ui| {
                                 egui::Grid::new(format!("{}_grid_{}", id_salt, block_i))
                                     .num_columns(6)
-                                    .spacing([12.0, 8.0])
+                                    .spacing([10.0, 6.0])
                                     .striped(true)
                                     .show(ui, |ui| {
-                                        ui.label(RichText::new("Page").color(theme::TEXT_MUTED).small().strong());
-                                        ui.label(RichText::new("Type").color(theme::TEXT_MUTED).small().strong());
-                                        ui.label(RichText::new("Group").color(theme::TEXT_MUTED).small().strong());
-                                        ui.label(RichText::new("Section").color(theme::TEXT_MUTED).small().strong());
-                                        ui.label(RichText::new("Variant").color(theme::TEXT_MUTED).small().strong());
+                                        ui.label(RichText::new("PAGE").color(theme::TEXT_MUTED).size(10.0).strong());
+                                        ui.label(RichText::new("TYPE").color(theme::TEXT_MUTED).size(10.0).strong());
+                                        ui.label(RichText::new("GROUP").color(theme::TEXT_MUTED).size(10.0).strong());
+                                        ui.label(RichText::new("SECTION").color(theme::TEXT_MUTED).size(10.0).strong());
+                                        ui.label(RichText::new("VARIANT").color(theme::TEXT_MUTED).size(10.0).strong());
                                         ui.label("");
                                         ui.end_row();
 
                                         for &idx in indices {
                                             let row = &mut pages[idx];
 
-                                            // Page number input
                                             ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
                                                 ui.label(
                                                     RichText::new("PG")
                                                         .color(theme::TEXT_MUTED)
-                                                        .size(11.0)
+                                                        .size(10.5)
                                                         .monospace(),
                                                 );
                                                 let pg_resp = ui.add(
                                                     egui::TextEdit::singleline(&mut row.page)
-                                                        .desired_width(42.0),
+                                                        .desired_width(40.0),
                                                 );
                                                 if pg_resp.changed() {
                                                     if let Some(vars) =
@@ -295,17 +303,15 @@ pub fn show_page_matrix(
                                                 }
                                             });
 
-                                            // Type Pill (Page 1 / Odd / Even)
                                             let (tlbl, tcol) = page_type_label(&row.page);
                                             theme::pill_badge(ui, tlbl, tcol);
 
-                                            // Group dropdown
                                             egui::ComboBox::from_id_source(format!(
                                                 "{}_grp_{}",
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.group)
-                                            .width(135.0)
+                                            .width(130.0)
                                             .show_ui(ui, |ui| {
                                                 for g in &group_choices {
                                                     if ui
@@ -321,14 +327,13 @@ pub fn show_page_matrix(
                                                 }
                                             });
 
-                                            // Section dropdown
                                             let prev_sec = row.section.clone();
                                             egui::ComboBox::from_id_source(format!(
                                                 "{}_sec_{}",
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.section)
-                                            .width(155.0)
+                                            .width(150.0)
                                             .show_ui(ui, |ui| {
                                                 for s in &paper.sections {
                                                     if ui
@@ -355,7 +360,6 @@ pub fn show_page_matrix(
                                                 }
                                             }
 
-                                            // Variant dropdown
                                             let vars = paper
                                                 .variant_map
                                                 .get(&row.section)
@@ -366,7 +370,7 @@ pub fn show_page_matrix(
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.variant)
-                                            .width(165.0)
+                                            .width(160.0)
                                             .show_ui(ui, |ui| {
                                                 for v in &vars {
                                                     if ui
@@ -390,7 +394,7 @@ pub fn show_page_matrix(
                                     });
                             });
                     });
-                ui.add_space(12.0);
+                ui.add_space(10.0);
             }
         });
 

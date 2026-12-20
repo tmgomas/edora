@@ -121,7 +121,7 @@ pub fn show_bulk_add_modal(
                         } else {
                             theme::BG_ELEVATED
                         })
-                        .rounding(Rounding::same(99.0));
+                        .rounding(Rounding::same(theme::RADIUS_SM));
                     if ui.add(btn).clicked() {
                         state.count = preset;
                     }

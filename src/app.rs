@@ -127,10 +127,6 @@ impl TemplateManagerApp {
                 app.setups = db::setups_repo::list_all_setups(&database.conn).unwrap_or_default();
                 app.system_settings =
                     db::settings_repo::load_system_settings(&database.conn).unwrap_or_default();
-                if let Some(first) = app.papers.first() {
-                    app.settings_state.selected_paper_id = Some(first.id.clone());
-                    app.tm_state.selected_paper_id = Some(first.id.clone());
-                }
                 app.layouts.clear();
                 for p in &app.papers {
                     if let Ok(mut ls) =
@@ -138,6 +134,18 @@ impl TemplateManagerApp {
                     {
                         app.layouts.append(&mut ls);
                     }
+                }
+                if let Some(default_paper) = app
+                    .papers
+                    .iter()
+                    .find(|p| p.prefix.trim().eq_ignore_ascii_case("cdn"))
+                    .or_else(|| app.papers.first())
+                    .cloned()
+                {
+                    app.settings_state.selected_paper_id = Some(default_paper.id.clone());
+                    app.tm_state.selected_paper_id = Some(default_paper.id.clone());
+                    app.tm_state
+                        .auto_load_for_paper(&default_paper, &app.layouts, &app.setups);
                 }
                 app.status_message = "SQLITE DB CONNECTED".to_string();
                 app.db = Some(database);

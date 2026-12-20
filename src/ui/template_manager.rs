@@ -6,13 +6,16 @@ use crate::ui::bulk_add_modal::{show_bulk_add_modal, BulkAddAction, BulkAddModal
 use crate::ui::logos::LogoCache;
 use crate::ui::matrix_widget::{show_page_matrix, BulkAssignState};
 use crate::ui::theme;
-use chrono::{Datelike, Local, NaiveDate, Weekday};
+use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke};
 use std::path::Path;
 use uuid::Uuid;
 
 pub struct TemplateManagerState {
     pub date: String,
+    pub calendar_open: bool,
+    pub calendar_year: i32,
+    pub calendar_month: u32,
     pub selected_paper_id: Option<String>,
     pub selected_layout_name: String,
     pub vol_override: Option<i32>,
@@ -24,8 +27,12 @@ pub struct TemplateManagerState {
 
 impl TemplateManagerState {
     pub fn new(local_config: &AppLocalConfig) -> Self {
+        let today = Local::now().date_naive();
         Self {
-            date: Local::now().format("%Y-%m-%d").to_string(),
+            date: today.format("%Y-%m-%d").to_string(),
+            calendar_open: false,
+            calendar_year: today.year(),
+            calendar_month: today.month(),
             selected_paper_id: None,
             selected_layout_name: "-- Custom / Blank --".to_string(),
             vol_override: None,
@@ -33,6 +40,30 @@ impl TemplateManagerState {
             pages: Vec::new(),
             bulk_assign: BulkAssignState::default(),
             bulk_modal: BulkAddModalState::from_defaults(&local_config.bulk_add_defaults),
+        }
+    }
+
+    /// Loads saved setup for `(date, paper)` if found; otherwise auto-loads the paper's first Standard Layout.
+    pub fn auto_load_for_paper(
+        &mut self,
+        paper: &PaperConfig,
+        layouts: &[LayoutTemplate],
+        setups: &[Setup],
+    ) {
+        if let Some(existing) = setups.iter().find(|s| {
+            s.date.trim() == self.date.trim()
+                && s.paper_code.trim().eq_ignore_ascii_case(paper.prefix.trim())
+        }) {
+            self.selected_layout_name = existing.layout_name.clone();
+            self.pages = existing.pages_config.clone();
+            return;
+        }
+        if let Some(first_layout) = layouts.iter().find(|l| l.paper_id == paper.id) {
+            self.selected_layout_name = first_layout.layout_name.clone();
+            self.pages = first_layout.pages_config.clone();
+        } else {
+            self.selected_layout_name = "-- Custom / Blank --".to_string();
+            self.pages.clear();
         }
     }
 }
@@ -56,7 +87,7 @@ fn is_sunday_paper(prefix: &str) -> bool {
 
 fn active_setup_badge(setup: &Setup) -> Option<(u8, &'static str, Color32)> {
     let today = Local::now().date_naive();
-    let tomorrow = today + chrono::Duration::days(1);
+    let tomorrow = today + Duration::days(1);
     let d = NaiveDate::parse_from_str(&setup.date, "%Y-%m-%d").ok()?;
 
     if d == tomorrow {
@@ -69,6 +100,49 @@ fn active_setup_badge(setup: &Setup) -> Option<(u8, &'static str, Color32)> {
         return Some((2, "Upcoming Sun", theme::ACCENT_GOLD));
     }
     None
+}
+
+/// Orders publications into the exact 2-column layout requested:
+/// Row 1: Daily News (cdn)   | Sunday Observer (suo)
+/// Row 2: Dinamina (din)     | Silumina (sil)
+/// Row 3: Thinakaran (tkn)   | Varamanjari (vrm)
+/// Row 4+: Remaining papers (ras, sen, etc.)
+fn ordered_publications<'a>(papers: &'a [PaperConfig]) -> Vec<&'a PaperConfig> {
+    let priority = ["cdn", "suo", "din", "sil", "tkn", "vrm"];
+    let mut ordered = Vec::with_capacity(papers.len());
+    for code in priority {
+        if let Some(p) = papers
+            .iter()
+            .find(|p| p.prefix.trim().eq_ignore_ascii_case(code))
+        {
+            ordered.push(p);
+        }
+    }
+    for p in papers {
+        if !ordered.iter().any(|x| x.id == p.id) {
+            ordered.push(p);
+        }
+    }
+    ordered
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let (ny, nm) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    let first = NaiveDate::from_ymd_opt(year, month, 1).unwrap();
+    let next = NaiveDate::from_ymd_opt(ny, nm, 1).unwrap();
+    (next - first).num_days() as u32
+}
+
+fn next_sunday(from: NaiveDate) -> NaiveDate {
+    let mut d = from;
+    while d.weekday() != Weekday::Sun {
+        d += Duration::days(1);
+    }
+    d
 }
 
 pub fn show_template_manager(
@@ -86,35 +160,38 @@ pub fn show_template_manager(
 
     if papers.is_empty() {
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG_BASE).inner_margin(Margin::same(28.0)))
+            .frame(egui::Frame::none().fill(theme::BG_BASE).inner_margin(Margin::same(24.0)))
             .show_inside(ui, |ui| {
                 theme::card_frame().show(ui, |ui| {
                     ui.vertical_centered(|ui| {
-                        ui.add_space(28.0);
+                        ui.add_space(24.0);
                         ui.label(
                             RichText::new("Welcome to Edora")
-                                .size(22.0)
+                                .size(20.0)
                                 .strong()
                                 .color(theme::ACCENT_CYAN),
                         );
                         ui.add_space(6.0);
                         ui.label(
-                            RichText::new("No publications configured yet. Go to Settings & Layouts → + New Paper to get started.")
+                            RichText::new("No publications configured yet. Open Settings (Gear icon) → + New Paper.")
                                 .color(theme::TEXT_MUTED),
                         );
-                        ui.add_space(28.0);
+                        ui.add_space(24.0);
                     });
                 });
             });
         return action;
     }
 
+    let ordered_papers = ordered_publications(papers);
     if state.selected_paper_id.is_none()
         || !papers
             .iter()
             .any(|p| Some(p.id.as_str()) == state.selected_paper_id.as_deref())
     {
-        state.selected_paper_id = Some(papers[0].id.clone());
+        let first = ordered_papers[0];
+        state.selected_paper_id = Some(first.id.clone());
+        state.auto_load_for_paper(first, layouts, setups);
     }
 
     let paper = papers
@@ -136,11 +213,13 @@ pub fn show_template_manager(
         }
     };
 
-    // Left Panel: Daily Setup Controls + Pinned Bottom CTAs
+    // =========================================================================
+    // LEFT PANEL: Publication Logo Grid, Date Selector, Vol/Issue, Layout & Add
+    // =========================================================================
     egui::SidePanel::left("tm_left_controls")
         .resizable(true)
-        .default_width(290.0)
-        .min_width(260.0)
+        .default_width(310.0)
+        .min_width(280.0)
         .frame(theme::subtle_panel_frame())
         .show_inside(ui, |ui| {
             // Pinned bottom CTA buttons
@@ -154,26 +233,26 @@ pub fn show_template_manager(
                 .show_inside(ui, |ui| {
                     if ui
                         .add_sized(
-                            [ui.available_width(), 38.0],
+                            [ui.available_width(), 36.0],
                             egui::Button::new(
                                 RichText::new("Save Setup to DB")
-                                    .color(theme::BG_BASE)
-                                    .size(13.5)
+                                    .color(Color32::WHITE)
+                                    .size(13.0)
                                     .strong(),
                             )
-                            .fill(theme::ACCENT_CYAN)
-                            .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(9.0)),
+                            .fill(theme::ACCENT_BLUE_DEEP)
+                            .stroke(Stroke::new(1.0, theme::ACCENT_CYAN))
+                            .rounding(Rounding::same(theme::RADIUS_SM)),
                         )
                         .clicked()
                     {
                         action = TemplateManagerAction::SaveSetup(build_setup(state));
                     }
 
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
                     if ui
                         .add_sized(
-                            [ui.available_width(), 38.0],
+                            [ui.available_width(), 36.0],
                             egui::Button::new(
                                 RichText::new("Create in InDesign / DesignCraft")
                                     .color(theme::TEXT_PRIMARY)
@@ -181,8 +260,8 @@ pub fn show_template_manager(
                                     .strong(),
                             )
                             .fill(theme::BG_CARD)
-                            .stroke(Stroke::new(1.2, theme::ACCENT_CYAN))
-                            .rounding(Rounding::same(9.0)),
+                            .stroke(Stroke::new(1.0, theme::ACCENT_CYAN))
+                            .rounding(Rounding::same(theme::RADIUS_SM)),
                         )
                         .clicked()
                     {
@@ -193,37 +272,47 @@ pub fn show_template_manager(
             egui::ScrollArea::vertical()
                 .id_source("tm_left_scroll")
                 .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("SELECT PUBLICATION")
-                            .color(theme::TEXT_MUTED)
-                            .size(11.0)
-                            .strong(),
-                    );
-                    ui.add_space(6.0);
+                    // 1. Ordered 2-Column Publication Logo Grid (Daily | Sunday)
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("DAILY")
+                                .color(theme::TEXT_MUTED)
+                                .size(10.0)
+                                .strong(),
+                        );
+                        ui.add_space((ui.available_width() / 2.0 - 28.0).max(10.0));
+                        ui.label(
+                            RichText::new("SUNDAY")
+                                .color(theme::TEXT_MUTED)
+                                .size(10.0)
+                                .strong(),
+                        );
+                    });
+                    ui.add_space(4.0);
 
-                    // 2-Column Clickable Publication Logo Grid (No Dropdown!)
                     let mut clicked_paper_id: Option<String> = None;
                     egui::Grid::new("tm_pub_logo_grid")
                         .num_columns(2)
-                        .spacing([8.0, 8.0])
+                        .spacing([6.0, 6.0])
                         .show(ui, |ui| {
-                            let card_w = ((ui.available_width() - 8.0) / 2.0).max(112.0);
-                            for (i, p) in papers.iter().enumerate() {
+                            let card_w = ((ui.available_width() - 6.0) / 2.0).max(115.0);
+                            for (i, p) in ordered_papers.iter().enumerate() {
                                 let is_sel =
                                     state.selected_paper_id.as_deref() == Some(p.id.as_str());
-                                let accent = theme::parse_hex_color(&p.logo_color, theme::ACCENT_CYAN);
+                                let accent =
+                                    theme::parse_hex_color(&p.logo_color, theme::ACCENT_CYAN);
                                 let bg = if is_sel {
                                     Color32::from_rgba_unmultiplied(
                                         theme::ACCENT_CYAN.r(),
                                         theme::ACCENT_CYAN.g(),
                                         theme::ACCENT_CYAN.b(),
-                                        34,
+                                        38,
                                     )
                                 } else {
                                     theme::BG_CARD
                                 };
                                 let border = if is_sel {
-                                    Stroke::new(1.8, theme::ACCENT_CYAN)
+                                    Stroke::new(1.6, theme::ACCENT_CYAN)
                                 } else {
                                     Stroke::new(1.0, theme::BORDER_SUBTLE)
                                 };
@@ -231,21 +320,20 @@ pub fn show_template_manager(
                                 let frame_resp = egui::Frame::none()
                                     .fill(bg)
                                     .stroke(border)
-                                    .rounding(Rounding::same(8.0))
-                                    .inner_margin(Margin::same(6.0))
+                                    .rounding(Rounding::same(theme::RADIUS_SM))
+                                    .inner_margin(Margin::same(5.0))
                                     .show(ui, |ui| {
-                                        ui.set_width(card_w - 14.0);
-                                        ui.set_min_height(50.0);
+                                        ui.set_width(card_w - 12.0);
+                                        ui.set_min_height(46.0);
                                         ui.vertical_centered(|ui| {
                                             if let Some(tex) = logo_cache.get_for_paper(ctx, p) {
-                                                // Clean frosted light container so masthead colors pop
                                                 egui::Frame::none()
                                                     .fill(Color32::from_rgb(0xF5, 0xF7, 0xFB))
-                                                    .rounding(Rounding::same(5.0))
-                                                    .inner_margin(Margin::symmetric(5.0, 3.0))
+                                                    .rounding(Rounding::same(2.0))
+                                                    .inner_margin(Margin::symmetric(4.0, 3.0))
                                                     .show(ui, |ui| {
-                                                        let max_w = (card_w - 28.0).max(70.0);
-                                                        let max_h = 30.0;
+                                                        let max_w = (card_w - 24.0).max(74.0);
+                                                        let max_h = 28.0;
                                                         let sz = tex.size_vec2();
                                                         let scale = (max_w / sz.x)
                                                             .min(max_h / sz.y)
@@ -256,20 +344,19 @@ pub fn show_template_manager(
                                                         );
                                                     });
                                             } else {
-                                                // Styled masthead pill for papers without SVG yet
                                                 let txt_col = theme::parse_hex_color(
                                                     &p.logo_text_color,
                                                     Color32::WHITE,
                                                 );
                                                 egui::Frame::none()
                                                     .fill(accent)
-                                                    .rounding(Rounding::same(5.0))
-                                                    .inner_margin(Margin::symmetric(6.0, 6.0))
+                                                    .rounding(Rounding::same(2.0))
+                                                    .inner_margin(Margin::symmetric(6.0, 5.0))
                                                     .show(ui, |ui| {
                                                         ui.label(
                                                             RichText::new(&p.name)
                                                                 .color(txt_col)
-                                                                .size(11.5)
+                                                                .size(11.0)
                                                                 .strong(),
                                                         );
                                                     });
@@ -282,7 +369,7 @@ pub fn show_template_manager(
                                                     } else {
                                                         theme::TEXT_MUTED
                                                     })
-                                                    .size(10.0)
+                                                    .size(9.5)
                                                     .strong(),
                                             );
                                         });
@@ -296,7 +383,11 @@ pub fn show_template_manager(
                                 if click.clicked() {
                                     clicked_paper_id = Some(p.id.clone());
                                 }
-                                click.on_hover_text(format!("{} ({})", p.name, p.prefix.to_uppercase()));
+                                click.on_hover_text(format!(
+                                    "{} ({})",
+                                    p.name,
+                                    p.prefix.to_uppercase()
+                                ));
 
                                 if i % 2 == 1 {
                                     ui.end_row();
@@ -306,30 +397,251 @@ pub fn show_template_manager(
 
                     if let Some(new_pid) = clicked_paper_id {
                         if state.selected_paper_id.as_deref() != Some(new_pid.as_str()) {
-                            state.selected_paper_id = Some(new_pid);
+                            state.selected_paper_id = Some(new_pid.clone());
                             state.vol_override = None;
                             state.issue_override = None;
-                            state.selected_layout_name = "-- Custom / Blank --".to_string();
+                            if let Some(p) = papers.iter().find(|x| x.id == new_pid) {
+                                state.auto_load_for_paper(p, layouts, setups);
+                            }
                         }
                     }
 
                     ui.add_space(10.0);
-                    ui.label(RichText::new("Publication Date").color(theme::TEXT_SECONDARY).small());
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut state.date)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("YYYY-MM-DD"),
-                        )
-                        .changed()
-                    {
-                        state.vol_override = None;
-                        state.issue_override = None;
-                    }
 
-                    ui.add_space(10.0);
+                    // 2. Modern Publication Date Selector + Popup Calendar
+                    egui::Frame::none()
+                        .fill(theme::BG_CARD)
+                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .rounding(Rounding::same(theme::RADIUS_SM))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("PUBLICATION DATE")
+                                        .color(theme::TEXT_MUTED)
+                                        .size(10.0)
+                                        .strong(),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if let Ok(d) =
+                                            NaiveDate::parse_from_str(state.date.trim(), "%Y-%m-%d")
+                                        {
+                                            ui.label(
+                                                RichText::new(d.format("%a, %d %b").to_string())
+                                                    .color(theme::ACCENT_CYAN)
+                                                    .size(10.5)
+                                                    .strong(),
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add_space(5.0);
 
-                    // Compact side-by-side Vol / Issue metric boxes
+                            let mut date_changed = false;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                if theme::secondary_button(ui, "◀").clicked() {
+                                    if let Ok(d) =
+                                        NaiveDate::parse_from_str(state.date.trim(), "%Y-%m-%d")
+                                    {
+                                        state.date =
+                                            (d - Duration::days(1)).format("%Y-%m-%d").to_string();
+                                        date_changed = true;
+                                    }
+                                }
+                                let edit_w = (ui.available_width() - 78.0).max(100.0);
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut state.date)
+                                            .desired_width(edit_w)
+                                            .hint_text("YYYY-MM-DD"),
+                                    )
+                                    .changed()
+                                {
+                                    date_changed = true;
+                                }
+                                if theme::secondary_button(ui, "▶").clicked() {
+                                    if let Ok(d) =
+                                        NaiveDate::parse_from_str(state.date.trim(), "%Y-%m-%d")
+                                    {
+                                        state.date =
+                                            (d + Duration::days(1)).format("%Y-%m-%d").to_string();
+                                        date_changed = true;
+                                    }
+                                }
+                                if theme::primary_button(ui, "Cal").clicked() {
+                                    state.calendar_open = !state.calendar_open;
+                                    if let Ok(d) =
+                                        NaiveDate::parse_from_str(state.date.trim(), "%Y-%m-%d")
+                                    {
+                                        state.calendar_year = d.year();
+                                        state.calendar_month = d.month();
+                                    }
+                                }
+                            });
+
+                            ui.add_space(5.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let today = Local::now().date_naive();
+                                for (lbl, target) in [
+                                    ("Today", today),
+                                    ("Tomorrow", today + Duration::days(1)),
+                                    ("Next Sun", next_sunday(today)),
+                                ] {
+                                    let tstr = target.format("%Y-%m-%d").to_string();
+                                    let is_cur = state.date == tstr;
+                                    let btn = egui::Button::new(
+                                        RichText::new(lbl)
+                                            .size(10.5)
+                                            .color(if is_cur {
+                                                Color32::WHITE
+                                            } else {
+                                                theme::TEXT_SECONDARY
+                                            }),
+                                    )
+                                    .fill(if is_cur {
+                                        theme::ACCENT_BLUE_DEEP
+                                    } else {
+                                        theme::BG_ELEVATED
+                                    })
+                                    .stroke(Stroke::new(
+                                        1.0,
+                                        if is_cur {
+                                            theme::ACCENT_CYAN
+                                        } else {
+                                            theme::BORDER_SUBTLE
+                                        },
+                                    ))
+                                    .rounding(Rounding::same(theme::RADIUS_SM));
+                                    if ui.add(btn).clicked() {
+                                        state.date = tstr;
+                                        date_changed = true;
+                                    }
+                                }
+                            });
+
+                            // Inline expandable calendar grid
+                            if state.calendar_open {
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    if ui.small_button("◀").clicked() {
+                                        if state.calendar_month == 1 {
+                                            state.calendar_month = 12;
+                                            state.calendar_year -= 1;
+                                        } else {
+                                            state.calendar_month -= 1;
+                                        }
+                                    }
+                                    let mname = NaiveDate::from_ymd_opt(
+                                        state.calendar_year,
+                                        state.calendar_month,
+                                        1,
+                                    )
+                                    .map(|d| d.format("%B %Y").to_string())
+                                    .unwrap_or_default();
+                                    ui.with_layout(
+                                        egui::Layout::centered_and_justified(
+                                            egui::Direction::LeftToRight,
+                                        ),
+                                        |ui| {
+                                            ui.label(RichText::new(mname).strong().size(11.5));
+                                        },
+                                    );
+                                    if ui.small_button("▶").clicked() {
+                                        if state.calendar_month == 12 {
+                                            state.calendar_month = 1;
+                                            state.calendar_year += 1;
+                                        } else {
+                                            state.calendar_month += 1;
+                                        }
+                                    }
+                                });
+
+                                let first = NaiveDate::from_ymd_opt(
+                                    state.calendar_year,
+                                    state.calendar_month,
+                                    1,
+                                )
+                                .unwrap();
+                                let start_col = first.weekday().num_days_from_sunday() as usize;
+                                let total_days =
+                                    days_in_month(state.calendar_year, state.calendar_month);
+                                let sel_date =
+                                    NaiveDate::parse_from_str(state.date.trim(), "%Y-%m-%d").ok();
+
+                                egui::Grid::new("tm_inline_calendar")
+                                    .num_columns(7)
+                                    .spacing([2.0, 2.0])
+                                    .show(ui, |ui| {
+                                        for h in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] {
+                                            ui.label(
+                                                RichText::new(h)
+                                                    .size(10.0)
+                                                    .color(theme::TEXT_MUTED),
+                                            );
+                                        }
+                                        ui.end_row();
+                                        let mut col = 0usize;
+                                        for _ in 0..start_col {
+                                            ui.label("");
+                                            col += 1;
+                                        }
+                                        for day in 1..=total_days {
+                                            let d = NaiveDate::from_ymd_opt(
+                                                state.calendar_year,
+                                                state.calendar_month,
+                                                day,
+                                            )
+                                            .unwrap();
+                                            let is_sel = sel_date == Some(d);
+                                            let btn = egui::Button::new(
+                                                RichText::new(format!("{:2}", day))
+                                                    .size(10.5)
+                                                    .color(if is_sel {
+                                                        Color32::WHITE
+                                                    } else if d.weekday() == Weekday::Sun {
+                                                        theme::ACCENT_GOLD
+                                                    } else {
+                                                        theme::TEXT_PRIMARY
+                                                    }),
+                                            )
+                                            .fill(if is_sel {
+                                                theme::ACCENT_CYAN
+                                            } else {
+                                                theme::BG_ELEVATED
+                                            })
+                                            .stroke(Stroke::NONE)
+                                            .rounding(Rounding::same(2.0));
+                                            if ui.add_sized([28.0, 22.0], btn).clicked() {
+                                                state.date = d.format("%Y-%m-%d").to_string();
+                                                state.calendar_open = false;
+                                                date_changed = true;
+                                            }
+                                            col += 1;
+                                            if col == 7 {
+                                                ui.end_row();
+                                                col = 0;
+                                            }
+                                        }
+                                    });
+                            }
+
+                            if date_changed {
+                                state.vol_override = None;
+                                state.issue_override = None;
+                                state.auto_load_for_paper(&paper, layouts, setups);
+                            }
+                        });
+
+                    ui.add_space(8.0);
+
+                    // 3. Modern Vol & Issue KPI Tiles
                     let calc = calculate_volume_issue(
                         &paper.prefix,
                         &state.date,
@@ -342,22 +654,22 @@ pub fn show_template_manager(
                                 theme::ACCENT_GOLD.r(),
                                 theme::ACCENT_GOLD.g(),
                                 theme::ACCENT_GOLD.b(),
-                                32,
+                                28,
                             );
                             egui::Frame::none()
                                 .fill(bg)
                                 .stroke(Stroke::new(1.0, theme::ACCENT_GOLD))
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(10.0, 6.0))
+                                .rounding(Rounding::same(theme::RADIUS_SM))
+                                .inner_margin(Margin::symmetric(8.0, 5.0))
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(format!("⚠  {}", banner))
                                             .color(theme::ACCENT_GOLD)
-                                            .size(11.5)
+                                            .size(11.0)
                                             .strong(),
                                     );
                                 });
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
                         }
 
                         let mut vol = state.vol_override.unwrap_or(res.volume);
@@ -366,126 +678,220 @@ pub fn show_template_manager(
                             egui::Frame::none()
                                 .fill(theme::BG_CARD)
                                 .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(10.0, 7.0))
+                                .rounding(Rounding::same(theme::RADIUS_SM))
+                                .inner_margin(Margin::symmetric(10.0, 8.0))
                                 .show(&mut cols[0], |ui| {
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Vol:").color(theme::TEXT_MUTED).small());
-                                        if ui.add(egui::DragValue::new(&mut vol)).changed() {
-                                            state.vol_override = Some(vol);
-                                        }
+                                        ui.label(
+                                            RichText::new("VOLUME")
+                                                .color(theme::TEXT_MUTED)
+                                                .size(9.5)
+                                                .strong(),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let tag = if state.vol_override.is_some() {
+                                                    "EDIT"
+                                                } else {
+                                                    "AUTO"
+                                                };
+                                                ui.label(
+                                                    RichText::new(tag)
+                                                        .color(theme::ACCENT_CYAN)
+                                                        .size(9.0)
+                                                        .strong(),
+                                                );
+                                            },
+                                        );
                                     });
+                                    if ui
+                                        .add(egui::DragValue::new(&mut vol).speed(0.5))
+                                        .changed()
+                                    {
+                                        state.vol_override = Some(vol);
+                                    }
                                 });
                             egui::Frame::none()
                                 .fill(theme::BG_CARD)
                                 .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(10.0, 7.0))
+                                .rounding(Rounding::same(theme::RADIUS_SM))
+                                .inner_margin(Margin::symmetric(10.0, 8.0))
                                 .show(&mut cols[1], |ui| {
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Issue:").color(theme::TEXT_MUTED).small());
-                                        if ui.add(egui::DragValue::new(&mut iss)).changed() {
-                                            state.issue_override = Some(iss);
-                                        }
+                                        ui.label(
+                                            RichText::new("ISSUE")
+                                                .color(theme::TEXT_MUTED)
+                                                .size(9.5)
+                                                .strong(),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let tag = if state.issue_override.is_some() {
+                                                    "EDIT"
+                                                } else {
+                                                    "AUTO"
+                                                };
+                                                ui.label(
+                                                    RichText::new(tag)
+                                                        .color(theme::ACCENT_CYAN)
+                                                        .size(9.0)
+                                                        .strong(),
+                                                );
+                                            },
+                                        );
                                     });
+                                    if ui
+                                        .add(egui::DragValue::new(&mut iss).speed(0.5))
+                                        .changed()
+                                    {
+                                        state.issue_override = Some(iss);
+                                    }
                                 });
                         });
                     }
 
-                    ui.add_space(12.0);
-                    ui.label(RichText::new("Standard Layout").color(theme::TEXT_SECONDARY).small());
-                    let paper_layouts: Vec<&LayoutTemplate> = layouts
-                        .iter()
-                        .filter(|l| l.paper_id == paper.id)
-                        .collect();
-                    egui::ComboBox::from_id_source("tm_layout_apply")
-                        .selected_text(&state.selected_layout_name)
-                        .width(ui.available_width() - 4.0)
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(
-                                    state.selected_layout_name == "-- Custom / Blank --",
-                                    "-- Custom / Blank --",
-                                )
-                                .clicked()
-                            {
-                                state.selected_layout_name = "-- Custom / Blank --".to_string();
-                            }
-                            for l in &paper_layouts {
-                                let label = format!("{} ({}p)", l.layout_name, l.pages_config.len());
+                    ui.add_space(8.0);
+
+                    // 4. Modern Standard Layout & Quick Page Add Card
+                    egui::Frame::none()
+                        .fill(theme::BG_CARD)
+                        .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                        .rounding(Rounding::same(theme::RADIUS_SM))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new("STANDARD LAYOUT")
+                                    .color(theme::TEXT_MUTED)
+                                    .size(10.0)
+                                    .strong(),
+                            );
+                            ui.add_space(4.0);
+
+                            let paper_layouts: Vec<&LayoutTemplate> =
+                                layouts.iter().filter(|l| l.paper_id == paper.id).collect();
+                            egui::ComboBox::from_id_source("tm_layout_apply")
+                                .selected_text(&state.selected_layout_name)
+                                .width(ui.available_width() - 4.0)
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_label(
+                                            state.selected_layout_name == "-- Custom / Blank --",
+                                            "-- Custom / Blank --",
+                                        )
+                                        .clicked()
+                                    {
+                                        state.selected_layout_name =
+                                            "-- Custom / Blank --".to_string();
+                                        state.pages.clear();
+                                    }
+                                    for l in &paper_layouts {
+                                        let label = format!(
+                                            "{} ({}p)",
+                                            l.layout_name,
+                                            l.pages_config.len()
+                                        );
+                                        if ui
+                                            .selectable_label(
+                                                state.selected_layout_name == l.layout_name,
+                                                label,
+                                            )
+                                            .clicked()
+                                        {
+                                            state.selected_layout_name = l.layout_name.clone();
+                                            state.pages = l.pages_config.clone();
+                                            action = TemplateManagerAction::Notify(format!(
+                                                "Applied '{}' ({}p)",
+                                                l.layout_name,
+                                                l.pages_config.len()
+                                            ));
+                                        }
+                                    }
+                                });
+
+                            ui.add_space(10.0);
+                            ui.label(
+                                RichText::new("QUICK PAGE ADD")
+                                    .color(theme::TEXT_MUTED)
+                                    .size(10.0)
+                                    .strong(),
+                            );
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                for n in [1usize, 4, 8] {
+                                    if theme::secondary_button(ui, &format!("+{}", n)).clicked() {
+                                        let sec = paper
+                                            .sections
+                                            .first()
+                                            .cloned()
+                                            .unwrap_or_else(|| "News".to_string());
+                                        let grp = state
+                                            .pages
+                                            .last()
+                                            .map(|p| p.group.clone())
+                                            .unwrap_or_else(|| "Main".to_string());
+                                        let vars = paper
+                                            .variant_map
+                                            .get(&sec)
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        for _ in 0..n {
+                                            let pg = get_next_page_number(&state.pages, &grp);
+                                            let var = get_default_variant_for_page(&pg, &vars, false);
+                                            state.pages.push(PageConfig {
+                                                page: pg,
+                                                section: sec.clone(),
+                                                variant: var,
+                                                group: grp.clone(),
+                                            });
+                                        }
+                                    }
+                                }
                                 if ui
-                                    .selectable_label(state.selected_layout_name == l.layout_name, label)
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Bulk Add...")
+                                                .color(theme::ACCENT_CYAN)
+                                                .strong(),
+                                        )
+                                        .fill(theme::BG_ELEVATED)
+                                        .stroke(Stroke::new(1.0, theme::ACCENT_CYAN))
+                                        .rounding(Rounding::same(theme::RADIUS_SM)),
+                                    )
                                     .clicked()
                                 {
-                                    state.selected_layout_name = l.layout_name.clone();
-                                    state.pages = l.pages_config.clone();
-                                    action = TemplateManagerAction::Notify(format!(
-                                        "Applied layout '{}' ({} pages).",
-                                        l.layout_name,
-                                        l.pages_config.len()
-                                    ));
+                                    state.bulk_modal.open = true;
                                 }
-                            }
+                            });
                         });
-
-                    ui.add_space(14.0);
-                    ui.label(RichText::new("Quick Page Add").color(theme::TEXT_SECONDARY).small());
-                    ui.horizontal(|ui| {
-                        for n in [1usize, 4] {
-                            let label = if n == 1 { "+1 pg" } else { "+4 pgs" };
-                            if theme::secondary_button(ui, label).clicked() {
-                                let sec = paper
-                                    .sections
-                                    .first()
-                                    .cloned()
-                                    .unwrap_or_else(|| "News".to_string());
-                                let grp = state
-                                    .pages
-                                    .last()
-                                    .map(|p| p.group.clone())
-                                    .unwrap_or_else(|| "Main".to_string());
-                                let vars =
-                                    paper.variant_map.get(&sec).cloned().unwrap_or_default();
-                                for _ in 0..n {
-                                    let pg = get_next_page_number(&state.pages, &grp);
-                                    let var = get_default_variant_for_page(&pg, &vars, false);
-                                    state.pages.push(PageConfig {
-                                        page: pg,
-                                        section: sec.clone(),
-                                        variant: var,
-                                        group: grp.clone(),
-                                    });
-                                }
-                            }
-                        }
-                        if theme::secondary_button(ui, "Bulk Add...").clicked() {
-                            state.bulk_modal.open = true;
-                        }
-                    });
                 });
         });
 
-    // Right Panel: Active Setups in DB
+    // =========================================================================
+    // RIGHT PANEL: Active Setups in DB
+    // =========================================================================
     egui::SidePanel::right("tm_right_setups")
         .resizable(true)
-        .default_width(275.0)
-        .min_width(240.0)
+        .default_width(265.0)
+        .min_width(230.0)
         .frame(theme::subtle_panel_frame())
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("ACTIVE SETUPS")
                         .color(theme::TEXT_MUTED)
-                        .size(11.0)
+                        .size(10.5)
                         .strong(),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new(format!("All Setups ({}) →", setups.len()))
+                                RichText::new(format!("Archive ({}) →", setups.len()))
                                     .color(theme::ACCENT_CYAN)
-                                    .size(11.5),
+                                    .size(11.0),
                             )
                             .frame(false),
                         )
@@ -495,7 +901,7 @@ pub fn show_template_manager(
                     }
                 });
             });
-            ui.add_space(10.0);
+            ui.add_space(8.0);
 
             let mut active: Vec<(&Setup, u8, &'static str, Color32)> = setups
                 .iter()
@@ -522,18 +928,13 @@ pub fn show_template_manager(
                                 .stroke(Stroke::new(
                                     1.0,
                                     if is_today {
-                                        Color32::from_rgba_unmultiplied(
-                                            theme::ACCENT_CYAN.r(),
-                                            theme::ACCENT_CYAN.g(),
-                                            theme::ACCENT_CYAN.b(),
-                                            90,
-                                        )
+                                        theme::ACCENT_CYAN
                                     } else {
                                         theme::BORDER_SUBTLE
                                     },
                                 ))
-                                .rounding(Rounding::same(10.0))
-                                .inner_margin(Margin::same(12.0))
+                                .rounding(Rounding::same(theme::RADIUS_SM))
+                                .inner_margin(Margin::same(10.0))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         theme::pill_badge(ui, badge, col);
@@ -548,7 +949,7 @@ pub fn show_template_manager(
                                             },
                                         );
                                     });
-                                    ui.add_space(6.0);
+                                    ui.add_space(5.0);
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new(format!(
@@ -556,7 +957,7 @@ pub fn show_template_manager(
                                                 s.paper_code.to_uppercase(),
                                                 s.date
                                             ))
-                                            .size(13.5)
+                                            .size(13.0)
                                             .strong(),
                                         );
                                         ui.with_layout(
@@ -580,27 +981,27 @@ pub fn show_template_manager(
                                             },
                                         );
                                     });
-                                    ui.add_space(8.0);
+                                    ui.add_space(7.0);
                                     ui.columns(2, |cols| {
                                         let load_btn = if is_today {
                                             egui::Button::new(
                                                 RichText::new("Load")
-                                                    .color(theme::BG_BASE)
+                                                    .color(Color32::WHITE)
                                                     .strong(),
                                             )
-                                            .fill(theme::ACCENT_CYAN)
-                                            .stroke(Stroke::NONE)
-                                            .rounding(Rounding::same(7.0))
+                                            .fill(theme::ACCENT_BLUE_DEEP)
+                                            .stroke(Stroke::new(1.0, theme::ACCENT_CYAN))
+                                            .rounding(Rounding::same(theme::RADIUS_SM))
                                         } else {
                                             egui::Button::new(
                                                 RichText::new("Load").color(theme::TEXT_PRIMARY),
                                             )
                                             .fill(theme::BG_ELEVATED)
                                             .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                                            .rounding(Rounding::same(7.0))
+                                            .rounding(Rounding::same(theme::RADIUS_SM))
                                         };
                                         if cols[0]
-                                            .add_sized([cols[0].available_width(), 28.0], load_btn)
+                                            .add_sized([cols[0].available_width(), 26.0], load_btn)
                                             .clicked()
                                         {
                                             action = TemplateManagerAction::LoadSetup(s.clone());
@@ -610,36 +1011,41 @@ pub fn show_template_manager(
                                         )
                                         .fill(theme::BG_ELEVATED)
                                         .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                                        .rounding(Rounding::same(7.0));
+                                        .rounding(Rounding::same(theme::RADIUS_SM));
                                         if cols[1]
-                                            .add_sized([cols[1].available_width(), 28.0], exp_btn)
+                                            .add_sized([cols[1].available_width(), 26.0], exp_btn)
                                             .clicked()
                                         {
                                             action = TemplateManagerAction::OpenExport(s.clone());
                                         }
                                     });
                                 });
-                            ui.add_space(10.0);
+                            ui.add_space(8.0);
                         }
                     });
             }
         });
 
-    // Center Panel: Page Configuration Matrix
+    // =========================================================================
+    // CENTER PANEL: Modern Page Configuration Matrix
+    // =========================================================================
     egui::CentralPanel::default()
         .frame(
             egui::Frame::none()
                 .fill(theme::BG_BASE)
-                .inner_margin(Margin::same(18.0)),
+                .inner_margin(Margin::same(16.0)),
         )
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("{}  —  {}", paper.name, state.date))
-                        .size(21.0)
+                        .size(20.0)
                         .strong()
                         .color(theme::TEXT_PRIMARY),
                 );
+                if state.selected_layout_name != "-- Custom / Blank --" {
+                    theme::pill_badge(ui, &state.selected_layout_name, theme::ACCENT_CYAN);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     theme::pill_badge(
                         ui,

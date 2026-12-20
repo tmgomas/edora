@@ -191,7 +191,7 @@ pub fn show_setups_archive(
                     egui::Frame::none()
                         .fill(theme::BG_CARD)
                         .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
-                        .rounding(Rounding::same(10.0))
+                        .rounding(Rounding::same(theme::RADIUS_MD))
                         .inner_margin(Margin::same(14.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {

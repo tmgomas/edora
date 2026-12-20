@@ -354,7 +354,7 @@ pub fn show_export_modal(
                             .strong(),
                     )
                     .fill(if all_on { col } else { theme::BG_ELEVATED })
-                    .rounding(Rounding::same(99.0));
+                    .rounding(Rounding::same(theme::RADIUS_SM));
                     if ui.add(btn).clicked() {
                         for (i, p) in setup.pages_config.iter().enumerate() {
                             if p.group == *g {
@@ -388,7 +388,7 @@ pub fn show_export_modal(
                         egui::Frame::none()
                             .fill(bg)
                             .stroke(stroke)
-                            .rounding(Rounding::same(8.0))
+                            .rounding(Rounding::same(theme::RADIUS_SM))
                             .inner_margin(egui::Margin::same(8.0))
                             .show(ui, |ui| {
                                 ui.set_min_width(142.0);

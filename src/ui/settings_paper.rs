@@ -101,7 +101,7 @@ pub fn show_paper_settings(
                 } else {
                     theme::BG_CARD
                 })
-                .rounding(egui::Rounding::same(8.0));
+                .rounding(egui::Rounding::same(theme::RADIUS_SM));
             if ui.add(btn).clicked() {
                 state.active_tab = tab;
             }

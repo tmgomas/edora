@@ -330,7 +330,7 @@ pub fn show_liberty_view(
                         )
                         .fill(theme::ACCENT_CYAN)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(9.0)),
+                        .rounding(Rounding::same(theme::RADIUS_SM)),
                     )
                     .clicked()
                 {
@@ -348,7 +348,7 @@ pub fn show_liberty_view(
                         )
                         .fill(theme::ACCENT_PINK)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(9.0)),
+                        .rounding(Rounding::same(theme::RADIUS_SM)),
                     )
                     .clicked()
                 {
@@ -372,7 +372,7 @@ pub fn show_liberty_view(
                             )
                             .fill(theme::BG_ELEVATED)
                             .stroke(Stroke::new(1.0, theme::ACCENT_GOLD))
-                            .rounding(Rounding::same(8.0)),
+                            .rounding(Rounding::same(theme::RADIUS_SM)),
                         )
                         .clicked()
                     {

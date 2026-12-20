@@ -22,6 +22,10 @@ pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF2, 0xF6, 0xFC);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xB4, 0xC2, 0xDC);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x74, 0x86, 0xA6);
 
+// Sharp minimal corner radius (ArtCraft / Pro Studio aesthetic)
+pub const RADIUS_SM: f32 = 3.0;
+pub const RADIUS_MD: f32 = 4.0;
+
 pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     let mut visuals = Visuals::dark();
     visuals.window_fill = BG_PANEL;
@@ -29,36 +33,36 @@ pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     visuals.faint_bg_color = BG_PANEL;
     visuals.extreme_bg_color = BG_INPUT;
     visuals.override_text_color = Some(TEXT_PRIMARY);
-    visuals.window_rounding = Rounding::same(12.0);
+    visuals.window_rounding = Rounding::same(RADIUS_MD);
     visuals.window_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.menu_rounding = Rounding::same(8.0);
+    visuals.menu_rounding = Rounding::same(RADIUS_SM);
 
     visuals.widgets.noninteractive.bg_fill = BG_PANEL;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.noninteractive.rounding = Rounding::same(8.0);
+    visuals.widgets.noninteractive.rounding = Rounding::same(RADIUS_SM);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
 
     visuals.widgets.inactive.bg_fill = BG_ELEVATED;
     visuals.widgets.inactive.weak_bg_fill = BG_ELEVATED;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.inactive.rounding = Rounding::same(8.0);
+    visuals.widgets.inactive.rounding = Rounding::same(RADIUS_SM);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
 
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x21, 0x2E, 0x4E);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x21, 0x2E, 0x4E);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT_CYAN);
-    visuals.widgets.hovered.rounding = Rounding::same(8.0);
+    visuals.widgets.hovered.rounding = Rounding::same(RADIUS_SM);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
 
     visuals.widgets.active.bg_fill = ACCENT_CYAN;
     visuals.widgets.active.weak_bg_fill = ACCENT_CYAN;
     visuals.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT_CYAN);
-    visuals.widgets.active.rounding = Rounding::same(8.0);
+    visuals.widgets.active.rounding = Rounding::same(RADIUS_SM);
 
     visuals.widgets.open.bg_fill = BG_ELEVATED;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0, BORDER_FOCUS);
-    visuals.widgets.open.rounding = Rounding::same(8.0);
+    visuals.widgets.open.rounding = Rounding::same(RADIUS_SM);
 
     visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0x0E, 0x9B, 0xFF, 0x4A);
     visuals.selection.stroke = Stroke::new(1.0, ACCENT_CYAN);
@@ -66,10 +70,10 @@ pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    style.spacing.button_padding = egui::vec2(13.0, 7.0);
-    style.spacing.window_margin = Margin::same(16.0);
-    style.spacing.interact_size.y = 30.0;
+    style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+    style.spacing.button_padding = egui::vec2(11.0, 6.0);
+    style.spacing.window_margin = Margin::same(14.0);
+    style.spacing.interact_size.y = 28.0;
     ctx.set_style(style);
 }
 
@@ -91,38 +95,38 @@ pub fn card_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::same(16.0))
+        .rounding(Rounding::same(RADIUS_MD))
+        .inner_margin(Margin::same(14.0))
 }
 
 pub fn subtle_panel_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_PANEL)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-        .rounding(Rounding::same(0.0))
-        .inner_margin(Margin::same(14.0))
+        .rounding(Rounding::ZERO)
+        .inner_margin(Margin::same(12.0))
 }
 
 pub fn toolbar_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(14.0, 9.0))
+        .rounding(Rounding::same(RADIUS_MD))
+        .inner_margin(Margin::symmetric(12.0, 8.0))
 }
 
 pub fn pill_badge(ui: &mut egui::Ui, label: &str, color: Color32) {
-    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 32);
+    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 30);
     egui::Frame::none()
         .fill(bg)
         .stroke(Stroke::new(
             1.0,
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 115),
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 110),
         ))
-        .rounding(Rounding::same(99.0))
-        .inner_margin(Margin::symmetric(10.0, 3.0))
+        .rounding(Rounding::same(RADIUS_SM))
+        .inner_margin(Margin::symmetric(8.0, 2.5))
         .show(ui, |ui| {
-            ui.label(RichText::new(label).color(color).size(11.5).strong());
+            ui.label(RichText::new(label).color(color).size(11.0).strong());
         });
 }
 
@@ -130,19 +134,19 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong())
         .fill(ACCENT_BLUE_DEEP)
         .stroke(Stroke::new(1.0, ACCENT_CYAN))
-        .rounding(Rounding::same(8.0));
+        .rounding(Rounding::same(RADIUS_SM));
     ui.add(btn)
 }
 
 pub fn danger_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let bg = Color32::from_rgba_unmultiplied(ACCENT_PINK.r(), ACCENT_PINK.g(), ACCENT_PINK.b(), 30);
+    let bg = Color32::from_rgba_unmultiplied(ACCENT_PINK.r(), ACCENT_PINK.g(), ACCENT_PINK.b(), 28);
     let btn = egui::Button::new(RichText::new(label).color(ACCENT_PINK).strong())
         .fill(bg)
         .stroke(Stroke::new(
             1.0,
             Color32::from_rgba_unmultiplied(ACCENT_PINK.r(), ACCENT_PINK.g(), ACCENT_PINK.b(), 105),
         ))
-        .rounding(Rounding::same(8.0));
+        .rounding(Rounding::same(RADIUS_SM));
     ui.add(btn)
 }
 
@@ -150,14 +154,14 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let btn = egui::Button::new(RichText::new(label).color(TEXT_PRIMARY))
         .fill(BG_ELEVATED)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-        .rounding(Rounding::same(8.0));
+        .rounding(Rounding::same(RADIUS_SM));
     ui.add(btn)
 }
 
 pub fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(20.0).strong().color(TEXT_PRIMARY));
+    ui.label(RichText::new(title).size(19.0).strong().color(TEXT_PRIMARY));
     if !subtitle.is_empty() {
-        ui.label(RichText::new(subtitle).size(12.5).color(TEXT_MUTED));
+        ui.label(RichText::new(subtitle).size(12.0).color(TEXT_MUTED));
     }
     ui.add_space(6.0);
 }

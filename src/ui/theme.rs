@@ -1,24 +1,26 @@
 use eframe::egui::{self, Color32, Margin, RichText, Rounding, Stroke, Visuals};
 
-// Deep Obsidian / Linear-inspired Pro Dark Palette
-pub const BG_BASE: Color32 = Color32::from_rgb(0x09, 0x0B, 0x10);
-pub const BG_PANEL: Color32 = Color32::from_rgb(0x11, 0x15, 0x1F);
-pub const BG_CARD: Color32 = Color32::from_rgb(0x16, 0x1B, 0x26);
-pub const BG_ELEVATED: Color32 = Color32::from_rgb(0x1E, 0x25, 0x34);
-pub const BG_INPUT: Color32 = Color32::from_rgb(0x0C, 0x0F, 0x16);
+// Edora Electric Blue + Deep Navy Obsidian Palette (matched to E Icon.webp)
+pub const BG_BASE: Color32 = Color32::from_rgb(0x08, 0x0B, 0x14);
+pub const BG_PANEL: Color32 = Color32::from_rgb(0x0D, 0x12, 0x20);
+pub const BG_CARD: Color32 = Color32::from_rgb(0x13, 0x1A, 0x2D);
+pub const BG_ELEVATED: Color32 = Color32::from_rgb(0x1A, 0x24, 0x3D);
+pub const BG_INPUT: Color32 = Color32::from_rgb(0x0B, 0x0F, 0x1B);
 
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x23, 0x2B, 0x3C);
-pub const BORDER_FOCUS: Color32 = Color32::from_rgb(0x38, 0xBD, 0xF8);
+pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x1E, 0x2B, 0x47);
+pub const BORDER_FOCUS: Color32 = Color32::from_rgb(0x0E, 0x9B, 0xFF);
 
-pub const ACCENT_CYAN: Color32 = Color32::from_rgb(0x38, 0xBD, 0xF8);
+// Primary Accent: Electric Royal Blue from E Icon
+pub const ACCENT_CYAN: Color32 = Color32::from_rgb(0x0E, 0x9B, 0xFF);
+pub const ACCENT_BLUE_DEEP: Color32 = Color32::from_rgb(0x00, 0x66, 0xEB);
 pub const ACCENT_PINK: Color32 = Color32::from_rgb(0xEC, 0x48, 0x99);
 pub const ACCENT_GOLD: Color32 = Color32::from_rgb(0xF5, 0x9E, 0x0B);
 pub const ACCENT_GREEN: Color32 = Color32::from_rgb(0x10, 0xB9, 0x81);
-pub const ACCENT_PURPLE: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
+pub const ACCENT_PURPLE: Color32 = Color32::from_rgb(0x81, 0x8C, 0xF8);
 
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF1, 0xF5, 0xF9);
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xB8, 0xC2, 0xD4);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x7B, 0x87, 0x9E);
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF2, 0xF6, 0xFC);
+pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xB4, 0xC2, 0xDC);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x74, 0x86, 0xA6);
 
 pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     let mut visuals = Visuals::dark();
@@ -42,15 +44,15 @@ pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     visuals.widgets.inactive.rounding = Rounding::same(8.0);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
 
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x26, 0x2F, 0x42);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x26, 0x2F, 0x42);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x21, 0x2E, 0x4E);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x21, 0x2E, 0x4E);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT_CYAN);
     visuals.widgets.hovered.rounding = Rounding::same(8.0);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
 
     visuals.widgets.active.bg_fill = ACCENT_CYAN;
     visuals.widgets.active.weak_bg_fill = ACCENT_CYAN;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, BG_BASE);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT_CYAN);
     visuals.widgets.active.rounding = Rounding::same(8.0);
 
@@ -58,7 +60,7 @@ pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     visuals.widgets.open.bg_stroke = Stroke::new(1.0, BORDER_FOCUS);
     visuals.widgets.open.rounding = Rounding::same(8.0);
 
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 0x45);
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0x0E, 0x9B, 0xFF, 0x4A);
     visuals.selection.stroke = Stroke::new(1.0, ACCENT_CYAN);
 
     ctx.set_visuals(visuals);
@@ -69,6 +71,20 @@ pub fn apply_pro_dark_theme(ctx: &egui::Context) {
     style.spacing.window_margin = Margin::same(16.0);
     style.spacing.interact_size.y = 30.0;
     ctx.set_style(style);
+}
+
+pub fn parse_hex_color(hex: &str, fallback: Color32) -> Color32 {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&h[0..2], 16),
+            u8::from_str_radix(&h[2..4], 16),
+            u8::from_str_radix(&h[4..6], 16),
+        ) {
+            return Color32::from_rgb(r, g, b);
+        }
+    }
+    fallback
 }
 
 pub fn card_frame() -> egui::Frame {
@@ -110,31 +126,10 @@ pub fn pill_badge(ui: &mut egui::Ui, label: &str, color: Color32) {
         });
 }
 
-pub fn status_dot_pill(ui: &mut egui::Ui, label: &str, color: Color32) {
-    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28);
-    egui::Frame::none()
-        .fill(bg)
-        .stroke(Stroke::new(
-            1.0,
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 110),
-        ))
-        .rounding(Rounding::same(99.0))
-        .inner_margin(Margin::symmetric(11.0, 4.0))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 3.5, color);
-                ui.label(RichText::new(label).color(color).size(11.5).strong());
-            });
-        });
-}
-
 pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).color(BG_BASE).strong())
-        .fill(ACCENT_CYAN)
-        .stroke(Stroke::NONE)
+    let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong())
+        .fill(ACCENT_BLUE_DEEP)
+        .stroke(Stroke::new(1.0, ACCENT_CYAN))
         .rounding(Rounding::same(8.0));
     ui.add(btn)
 }

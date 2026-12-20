@@ -144,6 +144,24 @@ pub fn show_paper_settings(
                                     .hint_text("e.g., Daily / Sunday"),
                             );
                             ui.end_row();
+
+                            ui.label(RichText::new("Logo Image (.png)").color(theme::TEXT_MUTED));
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut paper.logo_path)
+                                        .desired_width(240.0)
+                                        .hint_text("Built-in masthead or custom .png"),
+                                );
+                                if theme::secondary_button(ui, "Browse...").clicked() {
+                                    if let Some(p) = rfd::FileDialog::new()
+                                        .add_filter("Logo Image", &["png"])
+                                        .pick_file()
+                                    {
+                                        paper.logo_path = p.to_string_lossy().to_string();
+                                    }
+                                }
+                            });
+                            ui.end_row();
                         });
                 });
 

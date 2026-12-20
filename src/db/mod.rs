@@ -76,10 +76,13 @@ impl Database {
             );
             "#,
         )?;
-        // Safe migration for existing DBs: add libertyConfig column if missing
+        // Safe migrations for existing DBs
         let _ = self
             .conn
             .execute("ALTER TABLE PaperConfig ADD COLUMN libertyConfig TEXT NOT NULL DEFAULT ''", []);
+        let _ = self
+            .conn
+            .execute("ALTER TABLE PaperConfig ADD COLUMN logoPath TEXT NOT NULL DEFAULT ''", []);
         Ok(())
     }
 }

@@ -3,6 +3,7 @@ use crate::core::variants::get_default_variant_for_page;
 use crate::core::volume::calculate_volume_issue;
 use crate::models::{AppLocalConfig, LayoutTemplate, PageConfig, PaperConfig, Setup};
 use crate::ui::bulk_add_modal::{show_bulk_add_modal, BulkAddAction, BulkAddModalState};
+use crate::ui::logos::LogoCache;
 use crate::ui::matrix_widget::{show_page_matrix, BulkAssignState};
 use crate::ui::theme;
 use chrono::{Datelike, Local, NaiveDate, Weekday};
@@ -79,6 +80,7 @@ pub fn show_template_manager(
     setups: &[Setup],
     local_config: &mut AppLocalConfig,
     config_path: &Path,
+    logo_cache: &mut LogoCache,
 ) -> TemplateManagerAction {
     let mut action = TemplateManagerAction::None;
 
@@ -192,34 +194,124 @@ pub fn show_template_manager(
                 .id_source("tm_left_scroll")
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("DAILY SETUP")
+                        RichText::new("SELECT PUBLICATION")
                             .color(theme::TEXT_MUTED)
                             .size(11.0)
                             .strong(),
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(6.0);
 
-                    ui.label(RichText::new("Publication").color(theme::TEXT_SECONDARY).small());
-                    egui::ComboBox::from_id_source("tm_paper_select")
-                        .selected_text(format!("{} ({})", paper.name, paper.prefix.to_uppercase()))
-                        .width(ui.available_width() - 4.0)
-                        .show_ui(ui, |ui| {
-                            for p in papers {
-                                let label = format!("{} ({})", p.name, p.prefix.to_uppercase());
-                                if ui
-                                    .selectable_label(
-                                        state.selected_paper_id.as_deref() == Some(p.id.as_str()),
-                                        label,
+                    // 2-Column Clickable Publication Logo Grid (No Dropdown!)
+                    let mut clicked_paper_id: Option<String> = None;
+                    egui::Grid::new("tm_pub_logo_grid")
+                        .num_columns(2)
+                        .spacing([8.0, 8.0])
+                        .show(ui, |ui| {
+                            let card_w = ((ui.available_width() - 8.0) / 2.0).max(112.0);
+                            for (i, p) in papers.iter().enumerate() {
+                                let is_sel =
+                                    state.selected_paper_id.as_deref() == Some(p.id.as_str());
+                                let accent = theme::parse_hex_color(&p.logo_color, theme::ACCENT_CYAN);
+                                let bg = if is_sel {
+                                    Color32::from_rgba_unmultiplied(
+                                        theme::ACCENT_CYAN.r(),
+                                        theme::ACCENT_CYAN.g(),
+                                        theme::ACCENT_CYAN.b(),
+                                        34,
                                     )
-                                    .clicked()
-                                {
-                                    state.selected_paper_id = Some(p.id.clone());
-                                    state.vol_override = None;
-                                    state.issue_override = None;
-                                    state.selected_layout_name = "-- Custom / Blank --".to_string();
+                                } else {
+                                    theme::BG_CARD
+                                };
+                                let border = if is_sel {
+                                    Stroke::new(1.8, theme::ACCENT_CYAN)
+                                } else {
+                                    Stroke::new(1.0, theme::BORDER_SUBTLE)
+                                };
+
+                                let frame_resp = egui::Frame::none()
+                                    .fill(bg)
+                                    .stroke(border)
+                                    .rounding(Rounding::same(8.0))
+                                    .inner_margin(Margin::same(6.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(card_w - 14.0);
+                                        ui.set_min_height(50.0);
+                                        ui.vertical_centered(|ui| {
+                                            if let Some(tex) = logo_cache.get_for_paper(ctx, p) {
+                                                // Clean frosted light container so masthead colors pop
+                                                egui::Frame::none()
+                                                    .fill(Color32::from_rgb(0xF5, 0xF7, 0xFB))
+                                                    .rounding(Rounding::same(5.0))
+                                                    .inner_margin(Margin::symmetric(5.0, 3.0))
+                                                    .show(ui, |ui| {
+                                                        let max_w = (card_w - 28.0).max(70.0);
+                                                        let max_h = 30.0;
+                                                        let sz = tex.size_vec2();
+                                                        let scale = (max_w / sz.x)
+                                                            .min(max_h / sz.y)
+                                                            .min(1.0);
+                                                        ui.add(
+                                                            egui::Image::new(tex)
+                                                                .fit_to_exact_size(sz * scale),
+                                                        );
+                                                    });
+                                            } else {
+                                                // Styled masthead pill for papers without SVG yet
+                                                let txt_col = theme::parse_hex_color(
+                                                    &p.logo_text_color,
+                                                    Color32::WHITE,
+                                                );
+                                                egui::Frame::none()
+                                                    .fill(accent)
+                                                    .rounding(Rounding::same(5.0))
+                                                    .inner_margin(Margin::symmetric(6.0, 6.0))
+                                                    .show(ui, |ui| {
+                                                        ui.label(
+                                                            RichText::new(&p.name)
+                                                                .color(txt_col)
+                                                                .size(11.5)
+                                                                .strong(),
+                                                        );
+                                                    });
+                                            }
+                                            ui.add_space(2.0);
+                                            ui.label(
+                                                RichText::new(p.prefix.to_uppercase())
+                                                    .color(if is_sel {
+                                                        theme::ACCENT_CYAN
+                                                    } else {
+                                                        theme::TEXT_MUTED
+                                                    })
+                                                    .size(10.0)
+                                                    .strong(),
+                                            );
+                                        });
+                                    });
+
+                                let click = ui.interact(
+                                    frame_resp.response.rect,
+                                    ui.id().with(("pub_logo_card", &p.id)),
+                                    egui::Sense::click(),
+                                );
+                                if click.clicked() {
+                                    clicked_paper_id = Some(p.id.clone());
+                                }
+                                click.on_hover_text(format!("{} ({})", p.name, p.prefix.to_uppercase()));
+
+                                if i % 2 == 1 {
+                                    ui.end_row();
                                 }
                             }
                         });
+
+                    if let Some(new_pid) = clicked_paper_id {
+                        if state.selected_paper_id.as_deref() != Some(new_pid.as_str()) {
+                            state.selected_paper_id = Some(new_pid);
+                            state.vol_override = None;
+                            state.issue_override = None;
+                            state.selected_layout_name = "-- Custom / Blank --".to_string();
+                        }
+                    }
 
                     ui.add_space(10.0);
                     ui.label(RichText::new("Publication Date").color(theme::TEXT_SECONDARY).small());

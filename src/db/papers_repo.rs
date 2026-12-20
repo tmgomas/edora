@@ -10,7 +10,7 @@ pub fn list_papers(conn: &Connection) -> Result<Vec<PaperConfig>> {
                 transitionFolder, inddBackupFolder, ftpPath, adFtpPath,
                 paperAiRules, customFinalPaths,
                 volumeConfig, skipDates, sections, variantMap, templateMap, exportConfig,
-                libertyConfig
+                libertyConfig, logoPath
          FROM PaperConfig ORDER BY name ASC",
     )?;
 
@@ -23,6 +23,7 @@ pub fn list_papers(conn: &Connection) -> Result<Vec<PaperConfig>> {
         let tpl_json: String = row.get::<_, Option<String>>(21)?.unwrap_or_default();
         let exp_json: String = row.get::<_, Option<String>>(22)?.unwrap_or_default();
         let lib_json: String = row.get::<_, Option<String>>(23)?.unwrap_or_default();
+        let logo_path: String = row.get::<_, Option<String>>(24)?.unwrap_or_default();
 
         let liberty_config = if lib_json.trim().is_empty() || lib_json.trim() == "{}" {
             LibertyPaperConfig::default_for_prefix(&prefix)
@@ -56,6 +57,7 @@ pub fn list_papers(conn: &Connection) -> Result<Vec<PaperConfig>> {
             logo_text_color: row
                 .get::<_, Option<String>>(6)?
                 .unwrap_or_else(|| "#090B10".to_string()),
+            logo_path,
             templates_root: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             output_folder: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
             final_pages_folder: row.get(9)?,
@@ -89,8 +91,8 @@ pub fn upsert_paper(conn: &Connection, p: &PaperConfig) -> Result<()> {
             transitionFolder, inddBackupFolder, ftpPath, adFtpPath,
             paperAiRules, customFinalPaths,
             volumeConfig, skipDates, sections, variantMap, templateMap, exportConfig,
-            libertyConfig
-        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)
+            libertyConfig, logoPath
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)
         ON CONFLICT(id) DO UPDATE SET
             name=excluded.name,
             prefix=excluded.prefix,
@@ -114,7 +116,8 @@ pub fn upsert_paper(conn: &Connection, p: &PaperConfig) -> Result<()> {
             variantMap=excluded.variantMap,
             templateMap=excluded.templateMap,
             exportConfig=excluded.exportConfig,
-            libertyConfig=excluded.libertyConfig",
+            libertyConfig=excluded.libertyConfig,
+            logoPath=excluded.logoPath",
         params![
             p.id,
             p.name,
@@ -140,6 +143,7 @@ pub fn upsert_paper(conn: &Connection, p: &PaperConfig) -> Result<()> {
             serde_json::to_string(&p.template_map).unwrap_or_else(|_| "{}".into()),
             serde_json::to_string(&p.export_config).unwrap_or_else(|_| "{}".into()),
             serde_json::to_string(&p.liberty_config).unwrap_or_else(|_| "{}".into()),
+            p.logo_path,
         ],
     )?;
     Ok(())

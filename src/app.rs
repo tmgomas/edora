@@ -3,6 +3,7 @@ use crate::liberty::hotkey::spawn_f4_hotkey_listener;
 use crate::models::{AppLocalConfig, LayoutTemplate, PaperConfig, Setup, SystemSettings};
 use crate::ui::export_modal::{show_export_modal, ExportModalState};
 use crate::ui::liberty_view::{show_liberty_view, LibertyViewState};
+use crate::ui::logos::LogoCache;
 use crate::ui::settings_view::{show_settings_view, SettingsViewState};
 use crate::ui::setups_archive::{show_setups_archive, ArchiveAction, ArchiveState};
 use crate::ui::template_manager::{
@@ -62,6 +63,7 @@ pub struct TemplateManagerApp {
     pub f4_triggered: Arc<AtomicBool>,
     pub status_message: String,
     pub logo_texture: Option<egui::TextureHandle>,
+    pub logo_cache: LogoCache,
     pub global_search: String,
     pub is_maximized: bool,
 }
@@ -93,6 +95,7 @@ impl TemplateManagerApp {
         let f4_triggered = Arc::new(AtomicBool::new(false));
         spawn_f4_hotkey_listener(f4_triggered.clone());
         let logo_texture = load_logo_texture(&cc.egui_ctx);
+        let logo_cache = LogoCache::new(&cc.egui_ctx);
 
         let mut app = Self {
             active_tab: ActiveTab::TemplateManager,
@@ -113,6 +116,7 @@ impl TemplateManagerApp {
             f4_triggered,
             status_message: "READY".to_string(),
             logo_texture,
+            logo_cache,
             global_search: String::new(),
             is_maximized: false,
         };
@@ -290,7 +294,7 @@ fn artcraft_tab(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Respons
             Pos2::new(rect.right(), rect.bottom()),
         );
         ui.painter()
-            .rect_filled(bar, Rounding::ZERO, Color32::from_rgb(0x63, 0x66, 0xF1));
+            .rect_filled(bar, Rounding::ZERO, theme::ACCENT_CYAN);
     }
 
     let txt_col = if selected {
@@ -327,11 +331,11 @@ fn icon_box_button(
         Color32::from_rgb(0x12, 0x14, 0x1D)
     };
     let border = if active {
-        Color32::from_rgb(0x63, 0x66, 0xF1)
+        theme::ACCENT_CYAN
     } else if hovered {
         theme::BORDER_FOCUS
     } else {
-        Color32::from_rgb(0x23, 0x27, 0x36)
+        Color32::from_rgb(0x1E, 0x2B, 0x47)
     };
     ui.painter().rect_filled(rect, Rounding::same(4.0), bg);
     ui.painter()
@@ -672,11 +676,9 @@ impl eframe::App for TemplateManagerApp {
                         theme::TEXT_MUTED
                     };
                     let footer_left = format!(
-                        "{}  •  EDORA V{}  •  {} PAPERS  •  {} SETUPS  •  F4: LIBERTY",
+                        "DEVELOPED BY THARINDU GOMIS  •  LAKE HOUSE  •  PRODUCTION PLANNING EXECUTIVE   |   {}   •   V{}",
                         self.status_message.to_uppercase(),
-                        CURRENT_VERSION,
-                        self.papers.len(),
-                        self.setups.len()
+                        CURRENT_VERSION
                     );
                     ui.label(
                         RichText::new(footer_left)
@@ -761,6 +763,7 @@ impl eframe::App for TemplateManagerApp {
                             &self.setups,
                             &mut self.local_config,
                             &self.config_path,
+                            &mut self.logo_cache,
                         ) {
                             TemplateManagerAction::None => {}
                             TemplateManagerAction::SaveSetup(setup) => {

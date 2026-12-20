@@ -2,6 +2,7 @@ pub mod bulk_add_modal;
 pub mod export_modal;
 pub mod layout_editor;
 pub mod liberty_view;
+pub mod logos;
 pub mod matrix_widget;
 pub mod settings_global;
 pub mod settings_paper;

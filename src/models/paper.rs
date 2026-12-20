@@ -77,6 +77,8 @@ pub struct PaperConfig {
     pub logo_color: String,
     #[serde(default = "default_logo_text_color")]
     pub logo_text_color: String,
+    #[serde(default)]
+    pub logo_path: String,
 
     #[serde(default)]
     pub templates_root: String,

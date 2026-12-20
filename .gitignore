@@ -1,0 +1,10 @@
+/target/
+/template-manager-native/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+config.json
+*.exe
+*.old
+*.new

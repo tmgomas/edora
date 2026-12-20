@@ -129,10 +129,12 @@ pub fn show_export_modal(
     ))
     .open(&mut open)
     .collapsible(false)
-    .resizable(true)
-    .default_size(egui::vec2(680.0, 520.0))
+    .resizable(false)
+    .fixed_size(egui::vec2(720.0, 540.0))
     .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
     .show(ctx, |ui| {
+        ui.set_width(700.0);
+        ui.set_max_width(700.0);
         // Target App Selector
         theme::subtle_panel_frame().show(ui, |ui| {
             ui.label(
@@ -370,42 +372,53 @@ pub fn show_export_modal(
 
         ui.add_space(8.0);
         egui::ScrollArea::vertical()
-            .max_height(260.0)
+            .id_source("export_pages_grid_scroll")
+            .max_height(265.0)
+            .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (i, p) in setup.pages_config.iter().enumerate() {
-                        let sel = state.selected.get(i).copied().unwrap_or(false);
-                        let stroke = if sel {
-                            Stroke::new(1.5, theme::ACCENT_CYAN)
-                        } else {
-                            Stroke::new(1.0, theme::BORDER_SUBTLE)
-                        };
-                        let bg = if sel {
-                            theme::BG_ELEVATED
-                        } else {
-                            theme::BG_PANEL
-                        };
-                        egui::Frame::none()
-                            .fill(bg)
-                            .stroke(stroke)
-                            .rounding(Rounding::same(theme::RADIUS_SM))
-                            .inner_margin(egui::Margin::same(8.0))
-                            .show(ui, |ui| {
-                                ui.set_min_width(142.0);
-                                if let Some(slot) = state.selected.get_mut(i) {
-                                    ui.checkbox(
-                                        slot,
-                                        RichText::new(format!("Pg {}", p.page)).strong(),
-                                    );
-                                }
-                                ui.label(
-                                    RichText::new(format!("{} / {}", p.section, p.variant))
-                                        .color(theme::TEXT_MUTED)
-                                        .size(11.0),
-                                );
-                            });
-                    }
-                });
+                egui::Grid::new("export_pages_4col_grid")
+                    .num_columns(4)
+                    .spacing([8.0, 8.0])
+                    .show(ui, |ui| {
+                        for (i, p) in setup.pages_config.iter().enumerate() {
+                            let sel = state.selected.get(i).copied().unwrap_or(false);
+                            let stroke = if sel {
+                                Stroke::new(1.5, theme::ACCENT_CYAN)
+                            } else {
+                                Stroke::new(1.0, theme::BORDER_SUBTLE)
+                            };
+                            let bg = if sel {
+                                theme::BG_ELEVATED
+                            } else {
+                                theme::BG_PANEL
+                            };
+                            egui::Frame::none()
+                                .fill(bg)
+                                .stroke(stroke)
+                                .rounding(Rounding::same(theme::RADIUS_SM))
+                                .inner_margin(egui::Margin::same(8.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(148.0);
+                                    ui.set_min_height(42.0);
+                                    ui.vertical(|ui| {
+                                        if let Some(slot) = state.selected.get_mut(i) {
+                                            ui.checkbox(
+                                                slot,
+                                                RichText::new(format!("Pg {}", p.page)).strong(),
+                                            );
+                                        }
+                                        ui.label(
+                                            RichText::new(format!("{} / {}", p.section, p.variant))
+                                                .color(theme::TEXT_MUTED)
+                                                .size(10.5),
+                                        );
+                                    });
+                                });
+                            if i % 4 == 3 {
+                                ui.end_row();
+                            }
+                        }
+                    });
             });
 
         ui.add_space(10.0);

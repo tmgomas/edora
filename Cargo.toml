@@ -1,6 +1,6 @@
 [package]
 name = "edora"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 description = "Edora - Standalone Native Editorial Production Suite (Windows 7 / 10 / 11)"
 

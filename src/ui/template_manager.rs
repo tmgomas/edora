@@ -23,6 +23,7 @@ pub struct TemplateManagerState {
     pub pages: Vec<PageConfig>,
     pub bulk_assign: BulkAssignState,
     pub bulk_modal: BulkAddModalState,
+    pub show_right_panel: bool,
 }
 
 impl TemplateManagerState {
@@ -40,6 +41,7 @@ impl TemplateManagerState {
             pages: Vec::new(),
             bulk_assign: BulkAssignState::default(),
             bulk_modal: BulkAddModalState::from_defaults(&local_config.bulk_add_defaults),
+            show_right_panel: true,
         }
     }
 
@@ -218,8 +220,9 @@ pub fn show_template_manager(
     // =========================================================================
     egui::SidePanel::left("tm_left_controls")
         .resizable(true)
-        .default_width(310.0)
-        .min_width(280.0)
+        .default_width(276.0)
+        .min_width(248.0)
+        .max_width(330.0)
         .frame(theme::subtle_panel_frame())
         .show_inside(ui, |ui| {
             // Pinned bottom CTA buttons
@@ -271,6 +274,7 @@ pub fn show_template_manager(
 
             egui::ScrollArea::vertical()
                 .id_source("tm_left_scroll")
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
                     // 1. Ordered 2-Column Publication Logo Grid (Daily | Sunday)
                     ui.horizontal(|ui| {
@@ -870,14 +874,16 @@ pub fn show_template_manager(
         });
 
     // =========================================================================
-    // RIGHT PANEL: Active Setups in DB
+    // RIGHT PANEL: Active Setups in DB (Collapsible)
     // =========================================================================
-    egui::SidePanel::right("tm_right_setups")
-        .resizable(true)
-        .default_width(265.0)
-        .min_width(230.0)
-        .frame(theme::subtle_panel_frame())
-        .show_inside(ui, |ui| {
+    if state.show_right_panel {
+        egui::SidePanel::right("tm_right_setups")
+            .resizable(true)
+            .default_width(230.0)
+            .min_width(195.0)
+            .max_width(285.0)
+            .frame(theme::subtle_panel_frame())
+            .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("ACTIVE SETUPS")
@@ -1025,6 +1031,7 @@ pub fn show_template_manager(
                     });
             }
         });
+    }
 
     // =========================================================================
     // CENTER PANEL: Modern Page Configuration Matrix
@@ -1033,13 +1040,13 @@ pub fn show_template_manager(
         .frame(
             egui::Frame::none()
                 .fill(theme::BG_BASE)
-                .inner_margin(Margin::same(16.0)),
+                .inner_margin(Margin::same(14.0)),
         )
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("{}  —  {}", paper.name, state.date))
-                        .size(20.0)
+                        .size(19.0)
                         .strong()
                         .color(theme::TEXT_PRIMARY),
                 );
@@ -1047,6 +1054,14 @@ pub fn show_template_manager(
                     theme::pill_badge(ui, &state.selected_layout_name, theme::ACCENT_CYAN);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let toggle_lbl = if state.show_right_panel {
+                        "Hide Setups ⟩"
+                    } else {
+                        "⟨ Active Setups"
+                    };
+                    if theme::secondary_button(ui, toggle_lbl).clicked() {
+                        state.show_right_panel = !state.show_right_panel;
+                    }
                     theme::pill_badge(
                         ui,
                         &format!("{} Pages", state.pages.len()),

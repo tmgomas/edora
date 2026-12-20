@@ -198,10 +198,14 @@ pub fn show_page_matrix(
 
     let mut delete_idx: Option<usize> = None;
 
-    egui::ScrollArea::vertical()
+    let matrix_avail_w = ui.available_width();
+    let combo_w = ((matrix_avail_w - 230.0) / 3.0).clamp(88.0, 160.0);
+
+    egui::ScrollArea::both()
         .id_source(format!("{}_matrix_scroll", id_salt))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.set_min_width((matrix_avail_w - 14.0).max(460.0));
             for (block_i, (group_name, indices)) in blocks.iter().enumerate() {
                 let gcolor = theme::group_color(group_name);
                 let header_bg =
@@ -212,6 +216,7 @@ pub fn show_page_matrix(
                     .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
                     .rounding(Rounding::same(theme::RADIUS_MD))
                     .show(ui, |ui| {
+                        ui.set_width((matrix_avail_w - 16.0).max(450.0));
                         // Sharp 2px top accent bar
                         let (bar_rect, _) = ui.allocate_exact_size(
                             egui::vec2(ui.available_width(), 2.0),
@@ -254,11 +259,11 @@ pub fn show_page_matrix(
 
                         // Matrix Table
                         egui::Frame::none()
-                            .inner_margin(Margin::symmetric(12.0, 8.0))
+                            .inner_margin(Margin::symmetric(10.0, 8.0))
                             .show(ui, |ui| {
                                 egui::Grid::new(format!("{}_grid_{}", id_salt, block_i))
                                     .num_columns(6)
-                                    .spacing([10.0, 6.0])
+                                    .spacing([8.0, 6.0])
                                     .striped(true)
                                     .show(ui, |ui| {
                                         ui.label(RichText::new("PAGE").color(theme::TEXT_MUTED).size(10.0).strong());
@@ -273,16 +278,16 @@ pub fn show_page_matrix(
                                             let row = &mut pages[idx];
 
                                             ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                ui.spacing_mut().item_spacing.x = 3.0;
                                                 ui.label(
                                                     RichText::new("PG")
                                                         .color(theme::TEXT_MUTED)
-                                                        .size(10.5)
+                                                        .size(10.0)
                                                         .monospace(),
                                                 );
                                                 let pg_resp = ui.add(
                                                     egui::TextEdit::singleline(&mut row.page)
-                                                        .desired_width(40.0),
+                                                        .desired_width(34.0),
                                                 );
                                                 if pg_resp.changed() {
                                                     if let Some(vars) =
@@ -311,7 +316,7 @@ pub fn show_page_matrix(
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.group)
-                                            .width(130.0)
+                                            .width(combo_w)
                                             .show_ui(ui, |ui| {
                                                 for g in &group_choices {
                                                     if ui
@@ -333,7 +338,7 @@ pub fn show_page_matrix(
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.section)
-                                            .width(150.0)
+                                            .width(combo_w)
                                             .show_ui(ui, |ui| {
                                                 for s in &paper.sections {
                                                     if ui
@@ -370,7 +375,7 @@ pub fn show_page_matrix(
                                                 id_salt, idx
                                             ))
                                             .selected_text(&row.variant)
-                                            .width(160.0)
+                                            .width(combo_w)
                                             .show_ui(ui, |ui| {
                                                 for v in &vars {
                                                     if ui

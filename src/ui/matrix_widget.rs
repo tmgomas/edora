@@ -160,37 +160,27 @@ pub fn show_page_matrix(
         return changed;
     }
 
-    // Group consecutive rows by (group, section) so every newspaper section gets its own clean block
-    let mut blocks: Vec<(String, String, Vec<usize>)> = Vec::new();
+    // Group consecutive rows by `group` (Main, Preprint 1, 1-Sec-1, Roman, Junior, etc.)
+    let mut blocks: Vec<(String, Vec<usize>)> = Vec::new();
     for (idx, p) in pages.iter().enumerate() {
         let g = if p.group.trim().is_empty() {
             "Main".to_string()
         } else {
             p.group.clone()
         };
-        let sec = if p.section.trim().is_empty() {
-            "General".to_string()
-        } else {
-            p.section.clone()
-        };
         if let Some(last) = blocks.last_mut() {
-            if last.0 == g && last.1 == sec {
-                last.2.push(idx);
+            if last.0 == g {
+                last.1.push(idx);
                 continue;
             }
         }
-        blocks.push((g, sec, vec![idx]));
+        blocks.push((g, vec![idx]));
     }
 
-    // Compact Section Summary Bar
+    // Compact Group Summary Bar
     ui.horizontal_wrapped(|ui| {
-        for (g, sec, idxs) in &blocks {
-            let lbl = if g.eq_ignore_ascii_case("main") {
-                format!("{}: {}p", sec, idxs.len())
-            } else {
-                format!("{} / {}: {}p", g, sec, idxs.len())
-            };
-            theme::pill_badge(ui, &lbl, theme::group_color(sec));
+        for (g, idxs) in &blocks {
+            theme::pill_badge(ui, &format!("{}: {}p", g, idxs.len()), theme::group_color(g));
         }
     });
     ui.add_space(8.0);
@@ -205,8 +195,8 @@ pub fn show_page_matrix(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_min_width((matrix_avail_w - 14.0).max(440.0));
-            for (block_i, (group_name, sec_name, indices)) in blocks.iter().enumerate() {
-                let gcolor = theme::group_color(sec_name);
+            for (block_i, (group_name, indices)) in blocks.iter().enumerate() {
+                let gcolor = theme::group_color(group_name);
                 let header_bg =
                     Color32::from_rgba_unmultiplied(gcolor.r(), gcolor.g(), gcolor.b(), 26);
 
@@ -224,27 +214,24 @@ pub fn show_page_matrix(
                         ui.painter()
                             .rect_filled(bar_rect, Rounding::ZERO, gcolor);
 
-                        // Tinted Section Header
+                        // Tinted Group Header
                         egui::Frame::none()
                             .fill(header_bg)
                             .inner_margin(Margin::symmetric(12.0, 7.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("SECTION")
+                                        RichText::new("SECTION:")
                                             .color(gcolor)
                                             .size(10.5)
                                             .strong(),
                                     );
                                     ui.label(
-                                        RichText::new(sec_name)
+                                        RichText::new(group_name)
                                             .color(theme::TEXT_PRIMARY)
                                             .size(13.0)
                                             .strong(),
                                     );
-                                    if !group_name.eq_ignore_ascii_case("main") {
-                                        theme::pill_badge(ui, group_name, theme::TEXT_SECONDARY);
-                                    }
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {

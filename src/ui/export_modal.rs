@@ -470,7 +470,22 @@ pub fn show_export_modal(
                             .map(|r| (r.volume, r.issue))
                             .unwrap_or((paper.volume_config.base_volume, paper.volume_config.base_issue));
                         let exp_cfg = if paper.export_config.use_override {
-                            paper.export_config.clone()
+                            let mut merged = paper.export_config.clone();
+                            if merged.custom_replacements.is_empty() {
+                                merged.custom_replacements =
+                                    global_export_config.custom_replacements.clone();
+                            } else {
+                                for g in &global_export_config.custom_replacements {
+                                    if !merged
+                                        .custom_replacements
+                                        .iter()
+                                        .any(|p| p.tag.trim().eq_ignore_ascii_case(g.tag.trim()))
+                                    {
+                                        merged.custom_replacements.push(g.clone());
+                                    }
+                                }
+                            }
+                            merged
                         } else {
                             global_export_config.clone()
                         };

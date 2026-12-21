@@ -88,24 +88,62 @@ pub fn mm_dd_from_date(date: &str) -> String {
 
 pub fn resolve_replacements(job: &ExportJob, page: &PageConfig) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
-    for r in &job.export_config.custom_replacements {
-        let val = crate::core::placeholders::apply_date_placeholders(&r.value, &job.setup.date);
-        pairs.push((r.tag.clone(), val));
+
+    // 1. Built-in <Date_line> and <date_line_tab> (overridable via custom_replacements)
+    let (default_date_line, default_date_line_tab) = crate::core::placeholders::default_date_lines(
+        &job.paper.prefix,
+        &job.paper.id,
+        &job.setup.date,
+    );
+
+    let has_custom_date_line = job
+        .export_config
+        .custom_replacements
+        .iter()
+        .any(|r| r.tag.trim().eq_ignore_ascii_case("<Date_line>"));
+    let has_custom_date_line_tab = job
+        .export_config
+        .custom_replacements
+        .iter()
+        .any(|r| r.tag.trim().eq_ignore_ascii_case("<date_line_tab>"));
+
+    if !has_custom_date_line {
+        pairs.push(("<Date_line>".to_string(), default_date_line));
+    }
+    if !has_custom_date_line_tab {
+        pairs.push(("<date_line_tab>".to_string(), default_date_line_tab));
     }
 
-    let is_silumina = job.paper.prefix.trim().eq_ignore_ascii_case("sil");
-    let display_pg = if is_silumina {
+    // 2. Custom replacements from DB (SystemSettings / PaperConfig)
+    for r in &job.export_config.custom_replacements {
+        let tag = r.tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        let val = crate::core::placeholders::apply_date_placeholders(&r.value, &job.setup.date);
+        pairs.push((tag.to_string(), val));
+    }
+
+    // 3. Special page numbering rules (<page_no>)
+    let prefix_lc = job.paper.prefix.trim().to_ascii_lowercase();
+    let is_roman_group = page.group.trim().eq_ignore_ascii_case("roman");
+    let pad_for_paper =
+        job.export_config.pad_page_numbers || prefix_lc == "din" || prefix_lc == "sil";
+
+    let display_pg = if is_roman_group {
+        page.page.trim().to_string()
+    } else if prefix_lc == "sil" {
         if let Ok(n) = page.page.trim().parse::<u32>() {
             if n >= 29 {
                 crate::core::roman::to_roman(n - 28)
             } else {
-                format_page_number(&page.page, job.export_config.pad_page_numbers)
+                format_page_number(&page.page, pad_for_paper)
             }
         } else {
             page.page.trim().to_string()
         }
     } else {
-        format_page_number(&page.page, job.export_config.pad_page_numbers)
+        format_page_number(&page.page, pad_for_paper)
     };
 
     pairs.push(("<page_no>".to_string(), display_pg));

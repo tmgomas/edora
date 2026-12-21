@@ -17,6 +17,18 @@ fn js_escape(s: &str) -> String {
         .replace('"', "\\\"")
         .replace('\r', "\\r")
         .replace('\n', "\\n")
+        .replace('\u{200B}', "\\u200B")
+        .replace('\u{200C}', "\\u200C")
+        .replace('\u{200D}', "\\u200D")
+        .replace('\u{FEFF}', "\\uFEFF")
+}
+
+/// Converts a tag like `<Date_line_tkn_EN>` into a normalized TextFrame label (`date_line_tkn_en`).
+fn tag_to_label(tag: &str) -> String {
+    tag.chars()
+        .filter(|&c| c != '<' && c != '>' && !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase()
 }
 
 /// Writes UTF-16LE with BOM so ExtendScript preserves Sinhala Unicode strings cleanly.
@@ -116,6 +128,22 @@ app.scriptPreferences.userInteractionLevel = UserInteractionLevels.NEVER_INTERAC
 app.findChangeTextOptions.includeMasterPages = true;
 app.findChangeTextOptions.includeHiddenLayers = true;
 app.findChangeTextOptions.includeLockedLayersForFind = true;
+app.findChangeTextOptions.includeLockedStoriesForFind = true;
+app.findChangeTextOptions.includeFootnotes = true;
+app.findChangeTextOptions.wholeWord = false;
+app.findChangeTextOptions.caseSensitive = false;
+function __applyLabels(items, labelMap) {
+    for (var i = 0; i < items.length; i++) {
+        try {
+            var it = items[i];
+            if (!it.label) continue;
+            var lbl = String(it.label).toLowerCase().replace(/\s+/g, "");
+            if (labelMap.hasOwnProperty(lbl)) {
+                it.contents = labelMap[lbl];
+            }
+        } catch (e) {}
+    }
+}
 "#,
     );
 
@@ -146,13 +174,27 @@ app.findChangeTextOptions.includeLockedLayersForFind = true;
             ));
         }
 
+        jsx.push_str("    var __labelMap = {};\n");
+        for (tag, val) in &p.replacements {
+            let lbl = tag_to_label(tag);
+            if !lbl.is_empty() {
+                jsx.push_str(&format!(
+                    "    __labelMap[\"{}\"] = \"{}\";\n",
+                    js_escape(&lbl),
+                    js_escape(val)
+                ));
+            }
+        }
         jsx.push_str(&format!(
-            "    for (var tf_i = 0; tf_i < doc.textFrames.length; tf_i++) {{\n\
-                 var tf = doc.textFrames[tf_i];\n\
-                 if (tf.label === \"pageno\") {{ try {{ tf.contents = \"{pg}\"; }} catch (e) {{}} }}\n\
-                 if (tf.label === \"volumeno\") {{ try {{ tf.contents = \"{vol}\"; }} catch (e) {{}} }}\n\
-                 if (tf.label === \"issueno\") {{ try {{ tf.contents = \"{iss}\"; }} catch (e) {{}} }}\n\
-             }}\n",
+            "    __labelMap[\"pageno\"] = \"{pg}\";\n\
+                 __labelMap[\"volumeno\"] = \"VOL. {vol}\";\n\
+                 __labelMap[\"issueno\"] = \"NO. {iss}\";\n\
+                 try {{ __applyLabels(doc.allPageItems, __labelMap); }} catch (e) {{}}\n\
+                 try {{\n\
+                     for (var ms_i = 0; ms_i < doc.masterSpreads.length; ms_i++) {{\n\
+                         __applyLabels(doc.masterSpreads[ms_i].allPageItems, __labelMap);\n\
+                     }}\n\
+                 }} catch (e) {{}}\n",
             pg = js_escape(&p.display_pg),
             vol = vol,
             iss = issue

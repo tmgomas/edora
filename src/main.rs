@@ -59,6 +59,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Edora")
         .with_decorations(false)
+        .with_maximized(true)
         .with_inner_size([1380.0, 840.0])
         .with_min_inner_size([1060.0, 660.0]);
 
@@ -68,6 +69,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport,
+        vsync: false,
         ..Default::default()
     };
 

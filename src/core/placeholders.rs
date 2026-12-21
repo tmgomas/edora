@@ -83,6 +83,55 @@ pub fn apply_date_placeholders(template: &str, date_str: &str) -> String {
         .replace("{dddd_EN}", english_weekday(date.weekday()))
 }
 
+/// Returns the built-in `(<Date_line>, <date_line_tab>)` values for a publication.
+/// Matches the Editorial Production Hub defaults per paper prefix/id.
+pub fn default_date_lines(paper_prefix: &str, paper_id: &str, date_str: &str) -> (String, String) {
+    let code = {
+        let p = paper_prefix.trim().to_ascii_lowercase();
+        if !p.is_empty() {
+            p
+        } else {
+            paper_id.trim().to_ascii_lowercase()
+        }
+    };
+
+    match code.as_str() {
+        "din" => {
+            let main = apply_date_placeholders("{YYYY} {MMMM_SI} {DD} {dddd_SI}", date_str);
+            let tab = apply_date_placeholders(
+                "වර්‍ෂ {YYYY}ක් වූ {MMMM_SI} මස {DD} වැනිදා {dddd_SI}",
+                date_str,
+            );
+            (main, tab)
+        }
+        "sil" => {
+            let formal = apply_date_placeholders(
+                "වර්‍ෂ {YYYY}ක් වූ {MMMM_SI} මස {DD} වැනිදා {dddd_SI}",
+                date_str,
+            );
+            (formal.clone(), formal)
+        }
+        "suo" => {
+            let main = apply_date_placeholders("{MMMM_EN} {D}, {YYYY}", date_str);
+            (main.clone(), main)
+        }
+        "vrm" | "sen" => {
+            let main =
+                apply_date_placeholders("{dddd_EN} {MMMM_EN} {D}, {YYYY}", date_str).to_uppercase();
+            (main.clone(), main)
+        }
+        "tkn" | "thinakaran" => {
+            let main = apply_date_placeholders("{DD}\u{2013}{MM}\u{2013}{YYYY}", date_str);
+            (main.clone(), main)
+        }
+        // "cdn" (Daily News) and default fallback
+        _ => {
+            let main = apply_date_placeholders("{dddd_EN}, {MMMM_EN} {D}, {YYYY}", date_str);
+            (main.clone(), main)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,9 +139,52 @@ mod tests {
     #[test]
     fn test_sinhala_date_format() {
         let out = apply_date_placeholders(
-            "වර්‍ෂ {YYYY}ක් වූ {MMMM_SI} මස {DD} වැනි {dddd_SI}",
-            "2026-12-20",
+            "වර්‍ෂ {YYYY}ක් වූ {MMMM_SI} මස {DD} වැනිදා {dddd_SI}",
+            "2026-09-07",
         );
-        assert_eq!(out, "වර්‍ෂ 2026ක් වූ දෙසැම්බර් මස 20 වැනි ඉරිදා");
+        assert_eq!(out, "වර්‍ෂ 2026ක් වූ සැප්තැම්බර් මස 07 වැනිදා සඳුදා");
+    }
+
+    #[test]
+    fn test_default_date_lines_by_paper() {
+        assert_eq!(
+            default_date_lines("cdn", "cdn", "2026-09-07"),
+            (
+                "Monday, September 7, 2026".to_string(),
+                "Monday, September 7, 2026".to_string()
+            )
+        );
+        assert_eq!(
+            default_date_lines("Din", "din", "2026-09-07"),
+            (
+                "2026 සැප්තැම්බර් 07 සඳුදා".to_string(),
+                "වර්‍ෂ 2026ක් වූ සැප්තැම්බර් මස 07 වැනිදා සඳුදා".to_string()
+            )
+        );
+        assert_eq!(
+            default_date_lines("sil", "sil", "2026-09-06"),
+            (
+                "වර්‍ෂ 2026ක් වූ සැප්තැම්බර් මස 06 වැනිදා ඉරිදා".to_string(),
+                "වර්‍ෂ 2026ක් වූ සැප්තැම්බර් මස 06 වැනිදා ඉරිදා".to_string()
+            )
+        );
+        assert_eq!(
+            default_date_lines("suo", "suo", "2026-09-07"),
+            (
+                "September 7, 2026".to_string(),
+                "September 7, 2026".to_string()
+            )
+        );
+        assert_eq!(
+            default_date_lines("vrm", "vrm", "2026-09-06"),
+            (
+                "SUNDAY SEPTEMBER 6, 2026".to_string(),
+                "SUNDAY SEPTEMBER 6, 2026".to_string()
+            )
+        );
+        assert_eq!(
+            default_date_lines("TKN", "thinakaran", "2026-09-07"),
+            ("07–09–2026".to_string(), "07–09–2026".to_string())
+        );
     }
 }

@@ -118,7 +118,7 @@ impl TemplateManagerApp {
             logo_texture,
             logo_cache,
             global_search: String::new(),
-            is_maximized: false,
+            is_maximized: true,
         };
 
         match Database::open(&db_path) {
@@ -465,6 +465,10 @@ impl eframe::App for TemplateManagerApp {
         self.poll_updater(ctx);
         if self.update_state.checking || self.update_state.downloading {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        } else if ctx.input(|i| {
+            i.pointer.any_pressed() || i.pointer.any_released() || i.pointer.any_down()
+        }) {
+            ctx.request_repaint();
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(350));
         }
@@ -484,20 +488,8 @@ impl eframe::App for TemplateManagerApp {
                     .inner_margin(Margin::symmetric(14.0, 8.0)),
             )
             .show(ctx, |ui| {
-                // Make background draggable to move frameless window
                 let title_rect = ui.max_rect();
-                let drag_resp = ui.interact(
-                    title_rect,
-                    ui.id().with("titlebar_drag"),
-                    Sense::click_and_drag(),
-                );
-                if drag_resp.drag_started() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                if drag_resp.double_clicked() {
-                    self.is_maximized = !self.is_maximized;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(self.is_maximized));
-                }
+                let mut any_title_widget_hovered = false;
 
                 ui.horizontal_centered(|ui| {
                     // 1. Left: Edora Logo (from edora.webp -> assets/edora_logo.png)
@@ -517,31 +509,37 @@ impl eframe::App for TemplateManagerApp {
 
                     // 2. ArtCraft Flat Underlined Tabs
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if artcraft_tab(
+                    let r_tm = artcraft_tab(
                         ui,
                         "Template Manager",
                         self.active_tab == ActiveTab::TemplateManager,
-                    )
-                    .clicked()
-                    {
+                    );
+                    if r_tm.hovered() {
+                        any_title_widget_hovered = true;
+                    }
+                    if r_tm.clicked() {
                         self.active_tab = ActiveTab::TemplateManager;
                     }
-                    if artcraft_tab(
+                    let r_lib = artcraft_tab(
                         ui,
                         "Liberty Importer",
                         self.active_tab == ActiveTab::LibertyImporter,
-                    )
-                    .clicked()
-                    {
+                    );
+                    if r_lib.hovered() {
+                        any_title_widget_hovered = true;
+                    }
+                    if r_lib.clicked() {
                         self.active_tab = ActiveTab::LibertyImporter;
                     }
-                    if artcraft_tab(
+                    let r_arc = artcraft_tab(
                         ui,
                         "Archive",
                         self.active_tab == ActiveTab::AllSetupsArchive,
-                    )
-                    .clicked()
-                    {
+                    );
+                    if r_arc.hovered() {
+                        any_title_widget_hovered = true;
+                    }
+                    if r_arc.clicked() {
                         self.active_tab = ActiveTab::AllSetupsArchive;
                     }
 
@@ -549,7 +547,7 @@ impl eframe::App for TemplateManagerApp {
 
                     // 3. Center Search Bar (with Ctrl+K hint)
                     let search_w = (ui.available_width() - 250.0).clamp(180.0, 340.0);
-                    egui::Frame::none()
+                    let search_frame_resp = egui::Frame::none()
                         .fill(Color32::from_rgb(0x12, 0x14, 0x1D))
                         .stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x27, 0x36)))
                         .rounding(Rounding::same(5.0))
@@ -592,22 +590,38 @@ impl eframe::App for TemplateManagerApp {
                                     },
                                 );
                             });
-                        });
+                        })
+                        .response;
+                    if search_frame_resp.hovered() {
+                        any_title_widget_hovered = true;
+                    }
 
                     // 4. Right: Bell (Updates) + Gear (Settings) + Divider + Window Controls
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
 
-                        if draw_window_control(ui, 'x', true).clicked() {
+                        let r_close = draw_window_control(ui, 'x', true);
+                        if r_close.hovered() {
+                            any_title_widget_hovered = true;
+                        }
+                        if r_close.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if draw_window_control(ui, '#', false).clicked() {
+                        let r_max = draw_window_control(ui, '#', false);
+                        if r_max.hovered() {
+                            any_title_widget_hovered = true;
+                        }
+                        if r_max.clicked() {
                             self.is_maximized = !self.is_maximized;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(
                                 self.is_maximized,
                             ));
                         }
-                        if draw_window_control(ui, '-', false).clicked() {
+                        let r_min = draw_window_control(ui, '-', false);
+                        if r_min.hovered() {
+                            any_title_widget_hovered = true;
+                        }
+                        if r_min.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
 
@@ -623,15 +637,17 @@ impl eframe::App for TemplateManagerApp {
                         );
 
                         // Settings Gear button
-                        if icon_box_button(
+                        let r_set = icon_box_button(
                             ui,
                             self.active_tab == ActiveTab::Settings,
                             None,
                             draw_gear_icon,
                         )
-                        .on_hover_text("Settings & Layouts")
-                        .clicked()
-                        {
+                        .on_hover_text("Settings & Layouts");
+                        if r_set.hovered() {
+                            any_title_widget_hovered = true;
+                        }
+                        if r_set.clicked() {
                             self.active_tab = ActiveTab::Settings;
                         }
 
@@ -646,15 +662,17 @@ impl eframe::App for TemplateManagerApp {
                         } else {
                             "Check for Updates (GitHub Releases)".to_string()
                         };
-                        if icon_box_button(
+                        let r_bell = icon_box_button(
                             ui,
                             self.update_state.modal_open,
                             update_dot,
                             draw_bell_icon,
                         )
-                        .on_hover_text(bell_tip)
-                        .clicked()
-                        {
+                        .on_hover_text(bell_tip);
+                        if r_bell.hovered() {
+                            any_title_widget_hovered = true;
+                        }
+                        if r_bell.clicked() {
                             if self.update_state.available_release.is_some() {
                                 self.update_state.modal_open = true;
                             } else {
@@ -663,6 +681,22 @@ impl eframe::App for TemplateManagerApp {
                         }
                     });
                 });
+
+                // Only allow dragging/double-clicking on empty titlebar space (never steal clicks from buttons/tabs)
+                if !any_title_widget_hovered && !ctx.wants_pointer_input() {
+                    let drag_resp = ui.interact(
+                        title_rect,
+                        ui.id().with("titlebar_drag"),
+                        Sense::click_and_drag(),
+                    );
+                    if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    if drag_resp.double_clicked() {
+                        self.is_maximized = !self.is_maximized;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(self.is_maximized));
+                    }
+                }
             });
 
         // ============================================================

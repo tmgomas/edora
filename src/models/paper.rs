@@ -31,7 +31,7 @@ pub struct CustomReplacement {
 pub struct ExportConfig {
     #[serde(default)]
     pub custom_replacements: Vec<CustomReplacement>,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub pad_page_numbers: bool,
     #[serde(default)]
     pub default_app: Option<String>, // "CC" | "CS6" | "DESIGNCRAFT"
@@ -39,24 +39,11 @@ pub struct ExportConfig {
     pub use_override: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
-
 impl Default for ExportConfig {
     fn default() -> Self {
         Self {
-            custom_replacements: vec![
-                CustomReplacement {
-                    tag: "<Date_line>".to_string(),
-                    value: "{dddd_EN}, {MMMM_EN} {DD}, {YYYY}".to_string(),
-                },
-                CustomReplacement {
-                    tag: "<date_line_tab>".to_string(),
-                    value: "{DD}-{MM}-{YYYY}".to_string(),
-                },
-            ],
-            pad_page_numbers: true,
+            custom_replacements: Vec::new(),
+            pad_page_numbers: false,
             default_app: None,
             use_override: false,
         }
